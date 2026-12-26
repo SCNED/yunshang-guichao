@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "云上归巢 · 长安鸽友会",
+  "short_name": "云上归巢",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#186352",
+  "background_color": "#186352",
+  "description": "经营自己的长安鸽舍，选配、家飞、竞翔。",
+  "icons": [
+    {
+      "src": "./app-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "./app-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    }
+  ]
+}
