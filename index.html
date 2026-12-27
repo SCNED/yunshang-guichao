@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta name="game-release" content="22ccda9518615f">
+<meta name="game-release" content="938e258dde69cb">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#186352">
@@ -1580,6 +1580,9 @@ textarea.urlField{height:3.88em;line-height:1.34;overflow-wrap:anywhere;resize:n
  .competition #racedesk{padding:.36em .76em .49em;font-size:.91em;width:min(84%,58em)}
 }
 
+.competition #racedesk .arrivalSlow{position:absolute;left:0;bottom:calc(100% + .64em);padding:.54em 1.08em;min-height:2.83em;line-height:1.24;color:#fff5d4;background:#184b43;border:1px solid #704127;border-radius:.78em;box-shadow:inset 0 0 0 1.5px #f7cf7d,0 2px 5px #25190555;font-weight:800}
+.competition #racedesk .arrivalSlow[aria-pressed=true]{background:#ffe19c;color:#582f1d;box-shadow:inset 0 0 0 1.5px #fff3c8,0 2px 5px #25190555}
+
 /* Crimson auction house, carved wood and jade counter. */
 .loftInvite,.loftBanner{position:relative;isolation:isolate;background:#81371e;border-radius:.95em;overflow:hidden;color:#fff7d5;border:2px solid #c28a43;box-shadow:0 2px 0 #793b22}
 .loftInvite{display:flex;width:100%;align-items:center;text-align:left;gap:.8em;padding:.58em 1em;min-height:4.4em;justify-content:space-between}
@@ -2939,9 +2942,10 @@ function strokeWing(g,sheet,r,side,phase,power,roll,alpha,detail,dir,depth,pose)
  if(secs>=.178)return;
  const elbow=wingEase((secs-.007)/.166);
  const quills=wingEase((secs-.038)/.173);
- const swing=wingEase((secs-.009)/.202);
+ const swing=pose.trap?wingEase((secs-.004)/.186):wingEase((secs-.009)/.202);
  const arc=swing*1.73;
- if(secs>.14)alpha*=1-wingEase((secs-.14)/.038);
+ if(pose.trap&&secs>.13)alpha*=1-wingEase((secs-.13)/.036);
+ else if(secs>.14)alpha*=1-wingEase((secs-.14)/.038);
  const returnStroke=max(0,-sin(phase));
  const bent=returnStroke*returnStroke*power;
  const lag=.144+.48*bent+.18*brake;
@@ -3031,10 +3035,10 @@ function strokeWing(g,sheet,r,side,phase,power,roll,alpha,detail,dir,depth,pose)
   if(alight){
    // Wrist bends before the hand. A single continuous arc carries the
    // primary tips past the tail while the elbow draws toward the flank.
-   const z=.66*swing+.34*(elbow+(quills-elbow)*out);
+   const z=pose.trap?.74*swing+.26*(elbow+(quills-elbow)*out):.66*swing+.34*(elbow+(quills-elbow)*out);
    const radius=Math.hypot(dx,dy);
-   const a0=Math.atan2(dy,dx),angle=a0+(-Math.PI-.398-a0)*z+.238*sin(Math.PI*z)*out;
-   const reach=radius+((.49+.495*out)-radius)*z;
+   const a0=Math.atan2(dy,dx),angle=a0+(-Math.PI-(pose.trap?.501:.398)-a0)*z+(pose.trap?.176:.238)*sin(Math.PI*z)*out;
+   const reach=radius+((pose.trap?.446+.445*out:.49+.495*out)-radius)*z;
    dx=cos(angle)*reach;dy=sin(angle)*reach
   }
   const last=Math.round((span-heel)*(j+1)/n),start=j?prev:-heel,h=last-start;
@@ -3765,17 +3769,20 @@ const TrapFlight=(()=>{
   const f=sheet.width/768;
   const cut=(u,v,a,b,x,y,w,h)=>g.drawImage(sheet,u*f,v*f,a*f,b*f,x,y,w,h);
   const {air,settle,stretch,brace,fan,legs,fold}=pose;
-  const walk=back?smooth(.198,.319,elapsed):1-smooth(-.335,-.21,elapsed);
+  const race=pose.race,clock=race?elapsed*race.rate:elapsed;
+  const walk=race?race.walk:back?smooth(.198,.319,elapsed):1-smooth(-.335,-.21,elapsed);
   const z=stride,step=z-Math.floor(z);
-  const bob=sin(2*turn*z-.41)*walk;
-  const pitch=mix(.066+.014*bob+(back?.103:.32)*brace+.117*settle,back?.747:.41,air);
-  const squat=(back?39:46)*settle-24*stretch+3.6*bob+7*brace;
-  const x0=226+(back?11:9)*settle+stretch*11,y0=222+squat;
+  const bob=sin(2*turn*z-(race?-.75:.41))*walk;
+  const flare=race?smooth(.002,.123,-elapsed)*(1-smooth(.141,.332,-elapsed)):0;
+  const forward=race?race.lean*(.056+.043*race.turn)+.012*race.style-.137*flare:0;
+  const pitch=mix(.066+.014*bob+(back?.103:.32)*brace+.117*settle+forward,back?.747:.41,air);
+  const squat=(race?32+3*race.style:back?39:46)*settle-24*stretch+(race?6.4:3.6)*bob+7*brace;
+  const x0=226+(race?20:back?11:9)*settle+stretch*11,y0=222+squat;
   const ca=cos(pitch),sa=sin(pitch);
   const joint=(x,y)=>[x0+(x-226)*ca-(y-222)*sa,y0+(x-226)*sa+(y-222)*ca];
   const hold=z*2-Math.floor(z*2),nod=walk*(smooth(.304,.864,hold)-hold)*71;
-  const hx=317+nod+(back?1:18)*brace+5*sin(t*4)*walk+25*air;
-  const hy=35+12*brace+12*settle-5*bob+30*air;
+  const hx=317+nod+(back?1:18)*brace+5*sin(t*4)*walk+25*air+(race?11*race.lean-25*race.turn:0);
+  const hy=35+12*brace+12*settle-5*bob+30*air+(race?12*race.turn-14*settle:0);
   const skull=-pitch*.93-.025*brace-.023*bob;
   g.save();g.scale(sign*315/(452*spanRatio),315/(452*spanRatio));
   if(pose.match){
@@ -3800,6 +3807,11 @@ const TrapFlight=(()=>{
   }
   g.translate(-226,-222);
   for(let n=0;n<2;n++){
+   if(race&&elapsed>=0){
+    const heel=race.feet[n];
+    stepLeg(g,cut,n,joint(260-35*n,302),[heel.x,heel.y],heel.angle);
+    continue
+   }
    const w=(step+.091+n*.5)%1;
    // Brief contact, then swing the foot forward. Keep the heel fixed
    // relative to the plank while the other leg crosses it.
@@ -3809,8 +3821,9 @@ const TrapFlight=(()=>{
    const fall=back?(1-n)*21*(1-smooth(-.019,.055,elapsed)):0;
    const hip=joint(260-35*n,302);
    const ahead=back?279-65*n:248-41*n;
-   const heelX=mix(mix(ahead,ax,walk),back?158+31*n:107+45*n,legs);
-   const heelY=mix((n?407:399)-up-fall,back?298:320,legs);
+   const reach=race?race.feet[n].x+48*smooth(.011,.13,-elapsed):ahead;
+   const heelX=mix(mix(reach,ax,walk),back?158+31*n:107+45*n,legs);
+   const heelY=mix(race?race.feet[n].y:(n?407:399)-up-fall,back?298:320,legs);
    if(legs<.99){
     g.save();g.globalAlpha*=1-smooth(.49,.99,legs);
     stepLeg(g,cut,n,hip,[heelX,heelY],up*.0037+(back?-.24:.85)*legs);g.restore()
@@ -3821,7 +3834,7 @@ const TrapFlight=(()=>{
   if(fan>.01){
    g.save();g.translate(119,332);
    for(let j=-3;j<=3;j++){
-    g.save();g.rotate((.157*j+.047)*fan);g.globalAlpha*=smooth(0,.42,fan);
+    g.save();g.rotate(((race?.125:.157)*j+.047)*fan);g.globalAlpha*=smooth(0,.42,fan);
     cut(1,207,138,129,-121,-28,136,122);g.restore()
    }
    g.restore()
@@ -3833,27 +3846,27 @@ const TrapFlight=(()=>{
   if(fold<.97){
    const k=wing.width/768;
    g.save();g.globalAlpha*=1-(back?smooth(.76,.97,fold):smooth(.15,.85,fold));g.translate(182,253);g.rotate(-.552);
-   for(let j=0;j<3;j++){
-    g.save();g.globalAlpha*=.33+j*.247;
+   for(let j=0;j<(race?5:3);j++){
+    g.save();g.globalAlpha*=race?.13+j*.098:.33+j*.247;
     g.beginPath();g.ellipse(0,0,151-14*j,83-6*j,0,0,turn);g.clip();
     g.drawImage(wing,144*k,45*k,115*k,64*k,-176,-83,350,175);g.restore()
    }
    g.restore()
   }
   // The visible tips slide over the coverts as the wrist tucks in.
-  if(back&&elapsed>.068){
+  if(back&&clock>.068){
    pose.cover=()=>{
     // As the wrist comes in, the coverts slide outward over the
     // narrowing fan. Its long feathers remain exposed until the end.
-    const open=1-smooth(.047,.232,elapsed);
-    const layer=smooth(.068,.192,elapsed);
+    const open=race?.977*(1-smooth(.035,.194,clock)):1-smooth(.047,.232,clock);
+    const layer=smooth(.068,race?.179:.192,clock);
     g.save();g.scale(sign*315/(452*spanRatio),315/(452*spanRatio));g.translate(-226,-222);
     g.translate(x0,y0);g.rotate(pitch);g.translate(-226,-222);
     g.translate(270-8*open,192+4*open);
-    g.rotate(1.212*open);g.scale(1+.162*open,1-.074*open);
+    g.rotate(1.212*open);g.scale(1+(race?.069:.162)*open,1-.074*open);
     g.translate(-270,-192);
     if(layer<1){
-     g.globalAlpha*=smooth(.068,.099,elapsed);
+     g.globalAlpha*=smooth(.068,race?.116:.099,clock);
      g.beginPath();g.ellipse(271,194,32+309*layer,23+266*layer,-.56,0,turn);g.clip()
     }
     cut(388,2,335,248,0,129,335,248);g.restore()
@@ -3866,10 +3879,12 @@ const TrapFlight=(()=>{
   g.save();g.translate(hx,hy);g.rotate(skull);LoftLife.face(g,sheet);g.restore();
   g.restore();g.restore()
  }
- function nearBoard(g,o,bird,x,y,size,t,elapsed,back,cycle,alpha,stride=0,glide=0,bank=0,tilt=0){
+ function nearBoard(g,o,bird,x,y,size,t,elapsed,back,cycle,alpha,stride=0,glide=0,bank=0,tilt=0,race=null){
   const sign=back?1:-1,wing=o.wing(bird.art),yard=o.yard(bird.art);
   if(!ready(wing)||!ready(yard)||alpha<.002)return;
-  const a=landingPose(elapsed,back),u=back?-elapsed:elapsed;
+  const clock=race&&elapsed>0?elapsed*race.rate:elapsed;
+  const a=landingPose(clock,back),u=back?-elapsed:elapsed;
+  a.race=race;
   const strike=back?smooth(.21,.48,u):smooth(.13,.435,u);
   // The flight phase is unbounded. Match the last stroke at contact without
   // interpolating across the hundreds of radians in a full circuit.
@@ -3878,8 +3893,8 @@ const TrapFlight=(()=>{
   const k=315/(452*spanRatio);
   const pitch=bank*strike,arm=(back?-.24:.08)*(1-strike)+pitch;
   const shoulder=back?38:54;
-  const view={brake:back?1-smooth(.19,.55,u):0,push:back?0:1-smooth(.13,.59,u),
-   alight:back?elapsed:null,fold:a.fold,wrist:a.wrist,lock:1-strike,pitch:arm,roll:mix(sign*(.088+.034*cos(2*t)),tilt,strike),
+  const view={trap:!!race,brake:back?1-smooth(.19,.55,u):0,push:back?0:1-smooth(.13,.59,u),
+   alight:back?clock:null,fold:a.fold,wrist:a.wrist,lock:1-strike,pitch:arm,roll:mix(sign*(.088+.034*cos(2*t)),tilt,strike),
    rootX:sign*mix(shoulder*k,52,strike),rootY:mix((-32+41*a.settle-23*a.stretch)*k,-21,strike)};
   const skin=smooth(.329,.438,u);
   if(skin<1)view.body=ctx=>{
@@ -3976,12 +3991,12 @@ const TrapFlight=(()=>{
   }
   g.restore()
  }
- function air(g,o,b,x,y,size,cy,bank,dir,glide,alpha,toward,tilt,elapsed,back,t){
+ function air(g,o,b,x,y,size,cy,bank,dir,glide,alpha,toward,tilt,elapsed,back,t,race=null){
   const wing=o.wing(b.art),yard=o.yard(b.art);
   if(!ready(wing)||alpha<=.001)return;
   const u=back?-elapsed:elapsed;
   if(u>=0&&u<.68&&ready(yard)){
-   nearBoard(g,o,b,x,y,size,t,elapsed,back,cy,alpha,0,glide,bank,tilt);return
+   nearBoard(g,o,b,x,y,size,t,elapsed,back,cy,alpha,0,glide,bank,tilt,race);return
   }
   const scene={roll:tilt,away:!toward};
   if(abs(dir)<.75&&ready(yard))scene.body=(ctx,pitch)=>around(ctx,wing,yard,dir,toward,tilt,pitch);
@@ -3992,6 +4007,10 @@ const TrapFlight=(()=>{
   const size=loc.size*cam.scale*spanRatio;
   const x=cam.px(loc.x),y=cam.py(loc.y);
   footing(g,x,y,size/spanRatio,0,alpha);
+  if(loc.race){
+   nearBoard(g,o,r.b,x,y-size*centreY,size,t,elapsed,true,0,alpha,loc.race.k*.5,0,0,0,loc.race);
+   return
+  }
   // Integrate distance in bird lengths as the bird recedes into the loft.
   const full=loc.size/(1-.31*loc.prog);
   const ratio=back?1/(1-.31*loc.p):(.69+.31*loc.p)/.69;
@@ -4048,16 +4067,10 @@ const TrapFlight=(()=>{
  // Feet actually travel from the dark opening across the angled lip and back.
  function onBoard(r,sc,t,back){
   const edge=sc.edge+r.edge,from=sc.door;
-  const wait=r.scan?.299:r.n>7?.228:.263;
+  const wait=r.n>7?.228:.263;
   const q=back?clamp((t-r.hit-wait)/(r.gone-r.hit-wait)):clamp((t-r.lift+1.034)/.809);
   const walk=f=>mix(f,smooth(0,1,f),.49);
   let p=back?walk(q):smooth(0,1,q);
-  // Cross the antenna when the electronic clock registers this ring.
-  if(back&&r.scan){
-   const at=(r.scan-r.hit-wait)/(r.gone-r.hit-wait);
-   const shift=((sc.mat||737)-edge)/(from-edge)-walk(at);
-   p+=shift*(q<at?smooth(0,at,q):1-smooth(at,1,q))
-  }
   const prog=back?p:1-p;
   const distance=from-edge,x=mix(edge,from,prog);
   const y=mix(sc.deck+sc.slope*r.edge,sc.floor,prog)+r.lane*(r.n>6?3.72:1.37)-3*sin(PI*prog);
@@ -4167,8 +4180,68 @@ const TrapFlight=(()=>{
  }
  // Competition arrivals are timed to a separate RFID mat under the trap.
  // Only the selected birds approach a private loft. The final uses its own building.
- const centre={edge:559,deck:360,door:822,floor:334,post:794,slope:-.094,mat:709,scale:1.49};
+ const centre={edge:559,deck:360,post:794};
  const bigRoof=[511,242,512,214,519,211,517,193,531,197,563,183,634,147,692,114,738,78,751,78,880,9,880,495,514,495];
+ // The board surface, antenna and sill share one set of coordinates in
+ // the original paintings. Footprints below are fixed in this frame.
+ const mats=[
+  {x:735,y:317.8,slope:.086,r:1,edgeY:316.6,inside:303,steps:2,end:3.95},
+  {x:737,y:301.5,slope:.057,r:1,edgeY:307.4,inside:284,steps:2,end:4.62},
+  {x:706,y:350.5,slope:.05,r:1.56,edgeY:358,inside:331,steps:4,end:4.18}
+ ];
+ function raceGround(r,sc,t){
+  const mat=r.mat,dt=max(0,t-r.hit),large=sc===centre;
+  const start=sc.edge+r.edge,ring=mat.x-2*mat.r;
+  const end=sc.post+(large?36:26),n=mat.steps;
+  const first=r.scan-r.hit,last=r.gone-r.scan;
+  const begin=(large?.219:.25)+.017*r.style,windup=.56;
+  // Accelerate into the first step and maintain the cadence across the mat.
+  const raw=n*(dt-begin)/(first-begin);
+  const rateIn=n/(first-begin),rateOut=mat.end/last;
+  const rate=2*rateIn*rateOut/(rateIn+rateOut);
+  const ramp=(u,m)=>u+u*u*(u-1)*(m-1);
+  const z=clamp((dt-first)/last);
+  let k=dt<=first?n*ramp(clamp(raw/n),rate/rateIn):
+    n+mat.end*(z+z*(1-z)*(1-z)*(rate/rateOut-1));
+  const xAt=j=>{
+   const d0=(ring-start)/n,d1=(end-ring)/mat.end;
+   // Match both speed and position at the change of perspective.
+   const v=2*d0*d1/(d0+d1);
+   if(j<=n)return start+(ring-start)*ramp(j/n,v/d0);
+   const u=(j-n)/mat.end;
+   return ring+(end-ring)*(u+u*(1-u)*(1-u)*(v/d1-1))
+  };
+  const yAt=x=>{
+   const s=(x-start)/(ring-start);
+   const lane=r.lane*(large?2.1:1.14)*(1-smooth(.18,.96,s));
+   const y=mix(mat.edgeY,mat.y-1.45*mat.r,smooth(-.07,.986,s))+lane;
+   // A thin rubber pad, followed by the raised wooden entrance.
+   const rise=1.12*mat.r*smooth(-25,-10,(x-mat.x)/mat.r)*(1-smooth(13,24,(x-mat.x)/mat.r));
+   return mix(y,mat.inside,smooth(ring+7*mat.r,end-10,x))-rise
+  };
+  const lean=smooth(.056,.294,dt);
+  const transfer=k<.88?k*k/(2*.88):k-.44;
+  const x=xAt(transfer+.17*smooth(n+.6,n+mat.end,k))+.032*(ring-start)*lean*(1-smooth(.13,1,k));
+  const prog=clamp((x-start)/(end-start)),y=yAt(x);
+  const size=(large?79:48.3)*(1-.234*prog),unit=452/size;
+  const feet=[];
+  for(let leg=0;leg<2;leg++){
+   // The banded leg (1) lands on the read line exactly at step n.
+   const a=leg===n%2?1:2;
+   const next=a+2*max(0,Math.floor((k-a)/2)+1);
+   const h=next-k,old=next-2;
+   const planted=old<=0?start+(a===1?-.015:.106)*(large?79:48.3):xAt(old);
+   const arc=clamp(1-h/(old<0?1:1.235));
+   const xx=mix(planted,xAt(next),smooth(0,1,arc));
+   const lift=sin(PI*arc)**2;
+   const delay=(a===1?20:0)*(1-smooth(-.01,.055,dt));
+   feet.push({x:226+(xx-x)*unit,y:(leg?408:402)+(yAt(xx)-y)*unit-41*lift-delay,
+      angle:.27*sin(turn*arc)*sin(PI*arc)})
+  }
+  return {x,y,size,prog,p:prog,foot:y,race:{k,feet,style:r.style,walk:smooth(0,windup,k),
+   lean,turn:smooth(n+.18,n+mat.end-.89,k),rate:r.foldRate}}
+ }
+
  function returnCam(w,h,t,sc){
   const big=sc===centre,wide=smooth(.98,3,w/h);
   const close=smooth(.45,4.78,t),pull=smooth(4.92,7.88,t);
@@ -4179,22 +4252,27 @@ const TrapFlight=(()=>{
   const y0=(.849-.119*close+.009*pull+.052*wide)*h-sc.deck*scale;
   return {scale,left,y0,high:1-close,w,h,px:x=>(x-left)*scale,py:y=>y0+y*scale}
  }
- function reader(g,sc,t,last,cam){
-  const big=sc===centre,x=big?710:737,y=big?341:sc===sets[0]?312:293,r=big?1.56:1;
-  const slope=big?.029:sc===sets[0]?.095:.055;
+ function reader(g,mat,t,last,cam){
+  const {x,y,r,slope}=mat;
   g.save();g.translate(-cam.left*cam.scale,cam.y0);g.scale(cam.scale,cam.scale);
   g.translate(x,y);g.transform(r,r*slope,-.15*r,r,0,0);
-  const flash=last>=0&&t>=last?Math.exp(-(t-last)*3.8):0;
+  const flash=last>=0&&t>=last?1-smooth(.042,.412,t-last):0;
   polygon(g,[-19,-4,17,-4,20,3.8,-16,4.4],'#423834');
   polygon(g,[-19,-5.1,17,-5.1,20,2.4,-16,3.1],'#9a9e94');
   polygon(g,[-17,-4.6,15,-4.6,18.5,1.7,-15.2,2.4],'#273a3f');
   for(let j=0;j<4;j++){
    g.fillStyle='#4f5c5c';g.fillRect(-13,-3.7+j*1.3,27,.47)
   }
-  g.fillStyle=last>=0?'#60ffc4':'#ffd353';g.fillRect(12,2.3,4.6,1.55);
+  // Small screws and a recessed indicator, kept clear of the bird's feet.
+  for(const p of [[-15,-3.6],[14.4,-3.6],[-13.8,1.4]]){
+   oval(g,p[0],p[1],.76,.49,'#c3c6b9')
+  }
+  g.fillStyle='#1c2c2c';g.fillRect(11.36,1.86,6,2.55);
+  g.fillStyle=flash>.08?'#60ffc4':'#ffd353';g.fillRect(12,2.3,4.6,1.55);
   if(flash>.018){
-   g.globalAlpha=.48*flash;oval(g,14,3.2,7.7,4.1,'#5dffb1');
-   g.globalAlpha=.86*flash;g.fillStyle='#b3ffe3';g.fillRect(-15,1.3,31,.85)
+   g.globalAlpha=.17*flash;oval(g,14,3.2,7.2,3.8,'#5dffb1');
+   g.globalAlpha=.38*flash;oval(g,14,3.2,4.7,2.5,'#5dffb1');
+   g.globalAlpha=.66*flash;g.fillStyle='#b3ffe3';g.fillRect(-12,1.3,27,.61)
   }
   g.restore()
  }
@@ -4202,57 +4280,70 @@ const TrapFlight=(()=>{
   const birds=o.birds,n=birds.length,big=!!o.publicLoft;
   const sc=big?centre:sets[o.scene?1:0],cam=returnCam(w,h,t,sc);
   let landed=0,inside=0,scanned=0,last=-1;
+  const mat=mats[big?2:o.scene?1:0];
   const order=[],deck=[],inbound=[];
+  let touch=4.41;
   for(let i=0;i<n;i++){
    const bird=birds[i],gap=i?clamp(((bird.sec||0)-(birds[i-1].sec||0))/800):0;
-   const hit=4.41+(n===2?i*1.14+.28*gap:n===3?i*.811+.105*gap:0);
-   const gone=hit+1.31,slot=big?12:3;
-   const r={n,i,b:bird,hit,gone,edge:(big?11:8)+(i%3-1)*slot,lane:i%3-1};
-   const scan=hit+(big?.785:sc===sets[1]?.69:.705)-i*.025;
+   // Preserve the race result order while compressing long gaps. A bird
+   // has time to cross the antenna before the next one touches down.
+   if(i)touch+=n===2?1.285+.254*gap:(i===1?1.017:.992)+.04*gap;
+   const hit=touch,style=sin((bird.id||i+1)*2.17+i*.83);
+   const gone=hit+(big?1.446:1.434)+.012*style;
+   const r={n,i,b:bird,hit,gone,mat,style,foldRate:.739+.055*style,
+    edge:(big?23:10)+(i-(n-1)*.5)*(big?-7:-3.4),lane:(i-(n-1)*.5)};
+   const scan=hit+(big?.86:sc===sets[1]?.766:.748)+.015*style;
    r.scan=scan;order.push({hit,scan,gone});
    if(t>=hit)landed++;
    if(t>=scan){scanned++;last=scan}
    if(t>=gone){inside++;continue}
    if(t>=hit){
-    const a=onBoard(r,sc,t,true);a.size*=sc.scale||1;
-    // The angle of the same painted platform is maintained all the way in.
-    if(big)a.y+=3*sin(PI*a.prog);
-    deck.push({a,r,alpha:1-smooth(.935,1,a.p)})
+    const a=raceGround(r,sc,t);
+    order[i].step=a.race.k;order[i].readStep=mat.steps;
+    deck.push({a,r,alpha:1});
+    continue
    }
-   if(t>=hit)continue;
-   const delay=i*(n===2?1:.63),u=clamp((t-delay)/(hit-delay));
+   const delay=i*(n===2?.976:.79),u=clamp((t-delay)/(hit-delay));
    if(t<delay)continue;
-   const loc=onBoard(r,sc,hit,true);
-   const sz=loc.size*(sc.scale||1)*cam.scale*spanRatio;
+   const loc=raceGround(r,sc,hit);
+   const sz=loc.size*cam.scale*spanRatio;
    // Break out of a distant glide into a low, banking final. The near wing
    // lifts first and the toes clear the leading edge of the board.
    const flare=smooth(.822,.995,u),banking=smooth(.14,.62,u);
    const incoming=.312+.087*i;
    const targetX=cam.px(loc.x),targetY=cam.py(loc.y)-sz*centreY;
    const focus=smooth(.08,.983,u);
-   const pathTime=u+(.275*u*u+.53*u**6)*(1-u);
+   const pathTime=u+(.054*u*u+.49*u**12)*(1-u);
    const lane=(i-(n-1)*.5)*sin(PI*smooth(.11,1,u));
-   const x=cubic(incoming*w,(.047+.044*i)*w,-.017*w,targetX,pathTime)-w*.058*sin(PI*u)+w*.042*lane;
+   const remain=hit-t;
+   const room=smooth(0,.81,remain)*(1-smooth(.81,2.72,remain));
+   const aimX=cubic(incoming*w,(.103+.055*i)*w,(big?.074:.086)*w,targetX,pathTime)
+      -w*.056*sin(PI*u)+w*.063*lane-sz*(.266+.053*i)*room;
    const approach=Math.min(.434*h,Math.max(.22*h,cam.py(big?221:153)-h*.043));
    const wave=Math.sin(PI*u);
-   const y=cubic(approach,.081*h+i*.031*h,.279*h+i*.036*h,targetY,pathTime)
-         -h*.099*lane-sz*.088*sin(PI*smooth(0,.123,1-u))+wave*(.013*h*sin(t*3.9+i*5)+.008*h*sin(t*6+.7*i));
+   const aimY=cubic(approach,.086*h+i*.031*h,.206*h+i*.028*h,targetY,pathTime)
+         -h*.104*lane-sz*(.167+.038*i)*room-sz*.049*sin(PI*smooth(0,.41,remain))+wave*(.013*h*sin(t*3.9+i*5)+.008*h*sin(t*6+.7*i));
    const size=mix(min(w,h)*.019,sz,focus)*(1+.254*wave*wave);
+   // Keep the outer primaries clear of the status strip on wide screens.
+   const y=aimY+size*.24*Math.log1p(Math.exp((.96-aimY/size)/.24))*(1-smooth(.762,.965,u));
+   const x=aimX+size*.15*Math.log1p(Math.exp((.722-aimX/size)/.15))*(1-smooth(.77,.966,u));
    const heading=mix(-.86,1,smooth(.24,.592,u));
    const pitch=mix(-.072,.216,banking)-.718*flare+.041*sin(7*t+i)*wave;
    const glide=.92*smooth(.058,.29,u)*(1-smooth(.37,.54,u))+.92*smooth(.57,.67,u)*(1-smooth(.734,.84,u));
-   const remain=hit-t,cycle=-remain*(27.38+.67*i)+1.92*(Math.exp(-max(0,remain)*5)-1);
+   // Hold the last upstroke into contact. The feet travel forward under
+   // the breast as the forward airspeed drops.
+   const cycle=-remain*(27.22+.91*style)+1.89*(1-Math.exp(-remain*8));
    const opacity=(.58+.42*smooth(0,.39,u))*smooth(0,.098,u);
    inbound.push({bird,i,x,y,size,heading,pitch,glide,cycle,opacity,flare,remain,u,loc});
   }
   g.save();background(g,cam,t,o);if(o.afterSky)o.afterSky();
-  reader(g,sc,t,last,cam);
+  reader(g,mat,t,last,cam);
   for(const item of inbound){
    if(item.remain<.46)footing(g,cam.px(item.loc.x)+clamp(item.x-cam.px(item.loc.x),-item.size*.158,0),cam.py(item.loc.y),item.size/spanRatio,item.remain)
   }
   for(const {a,r,alpha} of deck){
    g.save();g.beginPath();g.rect(cam.px(327),cam.py(105),(sc.post-327)*cam.scale,305*cam.scale);g.clip();
-   deckBird(g,o,r,cam,a,t,true,alpha*(1-.24*smooth(.56,1,a.prog)));
+   deckBird(g,o,r,cam,a,t,true,alpha*(1-.115*smooth(.57,.92,a.prog)));
    g.restore()
   }
   for(let i=inbound.length-1;i>=0;i--){
@@ -4270,7 +4361,7 @@ const TrapFlight=(()=>{
     }
     g.restore()
    }
-   air(g,o,bird,x,y,size,cycle,pitch,heading,glide,opacity,true,turnBank,-z.remain,true,t)
+   air(g,o,bird,x,y,size,cycle,pitch,heading,glide,opacity,true,turnBank,-z.remain,true,t,z.loc.race)
   }
   g.restore();
   return {landed,inside,scanned,total:n,order,last}
@@ -4413,7 +4504,10 @@ function stopTrapAudio(f){
 function trapAudio(f,info){
  if(!f||!info)return;
  if(f.paused||f.done||document.hidden||!prefs.sound||!AC||AC.state!=='running'){
-  stopTrapAudio(f);return
+  stopTrapAudio(f);
+  const prev=trapMixes.get(f);
+  if(prev&&f.mode==='race'){prev.landed=info.landed;prev.inside=info.inside}
+  return
  }
  try{
   const now=AC.currentTime;
@@ -4423,7 +4517,10 @@ function trapAudio(f,info){
    trapMixes.set(f,s)
   }else if(!s.mix){
    // Resume in place. Don't replay birds that already passed through the trap.
-   s.out=info.out;s.landed=info.landed;s.inside=info.inside;s.pass=info.near>.4;s.pulse=f.pulse
+   // A paused race keeps the last rendered counts. A new touchdown can
+   // fall on the very first frame of playback after a pause.
+   if(f.mode!=='race'){s.landed=info.landed;s.inside=info.inside}
+   s.out=info.out;s.pass=info.near>.4;s.pulse=f.pulse
   }
   if(!s.mix){
    const bus=AC.createGain();bus.connect(AC.destination);
@@ -5024,13 +5121,17 @@ const RaceCamera=(()=>{
   f.metrics=Array.from(f.card.firstChild.children);
   f.choices=Array.from(f.card.lastChild.children);f.marks=Array.from($('flight').querySelectorAll('.legtrack span'));
   f.ticks=document.createElement('div');f.ticks.id='clockLine';f.ticks.hidden=true;f.controls.prepend(f.ticks);
+  f.slowKey=document.createElement('button');f.slowKey.hidden=true;
+  f.slowKey.dataset.a='arrivalSlow';f.slowKey.className='btn arrivalSlow';
+  f.slowKey.textContent='归巢慢放';f.slowKey.setAttribute('aria-pressed','false');
+  f.controls.appendChild(f.slowKey);
   f.autoButton=$('flight').querySelector('[data-a=autoBell]');
   if(f.button){f.button.hidden=publicLoft;f.autoButton.hidden=publicLoft;f.button.lastChild.textContent='唤归'}
   $('aim').hidden=false;$('aim').style.visibility='hidden';
   $('calls').textContent=route.name+'司放点 · 电子环核对完毕';
   $('bellmsg').textContent=publicLoft?'公棚统一收鸽':'准备开笼';
   f.title=$('flight').querySelector('.raceheader h2');
-  f.calls=$('calls');f.msg=$('bellmsg');f.chimed=0;f.course=0;f.returns=null;
+  f.calls=$('calls');f.msg=$('bellmsg');f.chimed=0;f.walked=0;f.course=0;f.returns=null;
   f.released=0;f.goAt=8;f.when=0;
   f.near=0;f.phase=-1;f.star=0;
  }
@@ -5069,7 +5170,17 @@ const RaceCamera=(()=>{
   const km=F.ROUTES[f.event.i].km;
   if(t<=7.55)return .48*smooth(1.24,7.55,t)/km;
   if(t<homeAt)return (.48+(km-1.12)*(t-7.55)/(homeAt-7.55))/km;
-  return 1-.64/km*(1-smooth(homeAt,homeAt+4.42,t))
+  const first=f.returns?.order[0];
+  return 1-.64/km*(first?1-smooth(homeAt,homeAt+first.hit,t):1)
+ }
+ // Match the travelling marker to the actual last ring, including late birds.
+ function progress(f,t){
+  if(t<3.7)return .19*t/3.7;
+  if(t<8)return .19+.27*(t-3.7)/4.3;
+  if(t<homeAt)return .46+.28*(t-8)/(homeAt-8);
+  const ret=f.returns,last=ret?.order[ret.order.length-1];
+  if(!last)return .74;
+  return ret.scanned===ret.total?1:.74+.26*(t-homeAt)/last.scan
  }
  // The last approach and the first chase frame use the same bird, lens and wing clock.
  // Coordinates here are local to the strip between the two HUD panels.
@@ -5132,6 +5243,18 @@ const RaceCamera=(()=>{
   dest.restore();
   if(layer){g.save();g.globalAlpha=opacity;g.drawImage(layer,0,0,w,h);g.restore()}
  }
+ function slowArrival(f,enabled){
+  if(enabled){
+   if(f.elapsed<endWhistle||!f.returns||f.returns.inside===f.returns.total||f.resumeRate)return;
+   f.resumeRate=f.rate;f.rate=.25
+  }else{
+   if(!f.resumeRate)return;
+   f.rate=f.resumeRate;f.resumeRate=0
+  }
+  f.slowKey.textContent=enabled?'恢复原速':'归巢慢放';
+  f.slowKey.setAttribute('aria-pressed',String(enabled));
+  $('flight').querySelector('[data-a=rate]').textContent=f.rate+' 倍速'
+ }
  function frame(f,g,w,h,t){
   const o=f.stage;
   if(f.rev!==viewRev){
@@ -5142,10 +5265,10 @@ const RaceCamera=(()=>{
    f.rev=viewRev
   }
   if(!f.replay&&f.auto&&!f.signal&&t>=21.79&&t<endWhistle){
-   f.signal=2;f.pulse=t;sound('whistle')
+   f.signal=2;f.pulse=t;whistle(f)
   }
   f.course=raceDistance(f,t);
-  f.phase=t<3.7?0:t<7.95?1:t<homeAt?2:t<homeAt+4.4?3:4;
+  const prev=f.returns;
   if(t>=7.23&&t<homeAt+.64){
    horizon(f,w,h,g,t,f.course);pace(f,f.course,t);airRace(f,g,w,h,t)
   }
@@ -5157,12 +5280,27 @@ const RaceCamera=(()=>{
   if(t>=8)f.released=o.total;
   if(t>=8&&t<homeAt)f.layer=null;
   if(t>homeAt+.64)f.layer=null;
+  const phase=t<3.7?0:t<8?1:t<homeAt?2:f.returns?.scanned?4:3;
+  if(f.phase!==phase)f.lastUpdate=-100;
+  f.phase=phase;
   if(f.returns){
-   const {landed,scanned,inside}=f.returns;
+   const {landed,scanned,inside,order}=f.returns;
+   if(inside===f.returns.total&&f.resumeRate)slowArrival(f,false);
+   if(landed!==prev?.landed||inside!==prev?.inside)f.lastUpdate=-100;
    trapAudio(f,{out:0,landed,inside,phase:3,near:0});
    if(scanned>f.chimed){
-    f.chimed=scanned;f.lastUpdate=-100;f.lastChime=t;
-    clockPing(f.final[scanned-1].late)
+    f.chimed=scanned;f.lastUpdate=-100;
+    clockPing(f,f.final[scanned-1].late)
+   }
+   // Only the next unread bird can be walking up to the mat. Use its actual
+   // foot contact, and skip the tap if the clock or doorway would mask it.
+   const next=order[scanned],elapsed=t-homeAt;
+   if(next&&f.walked<=scanned&&next.step>=Math.ceil(next.readStep/2)){
+    f.walked=scanned+1;
+    if(elapsed<next.scan-.11*f.rate&&(!scanned||abs(elapsed-order[scanned-1].gone)>.105*f.rate)&&
+       audible(f)&&AC.currentTime>=(f.chimeEnd||0)){
+     try{trapHit(effects(f),'wood',.011,AC.currentTime,.06,1.16)}catch(_){}
+    }
    }
   }
   openSound(f,t);
@@ -5174,7 +5312,7 @@ const RaceCamera=(()=>{
   let calls='',message='',left='',centre='',right='';
   const start=stamp(e.release);
   const inAir=t<homeAt&&t>=8,arrived=ret?.scanned||0;
-  const done=arrived>0&&arrived===f.runners.length;
+  const done=arrived>0&&ret.inside===ret.total;
   f.active=!pub&&!f.replay&&!f.signal&&!f.auto&&t>=startWhistle&&t<endWhistle;
   if(t<8){
    left=pub?'公棚决赛':'联合司放';centre=t<.62?'待开笼':f.released+' / '+o.total+' 羽';
@@ -5208,6 +5346,7 @@ const RaceCamera=(()=>{
   if(f.replay&&!arrived)message='比赛回放 · 不重复结算';
   else if(f.signal&&!arrived)message=pub?'公棚收鸽员已吹哨':f.auto?'已自动唤归 · 等待进棚':f.reaction||'已吹哨，等它进棚';
   if(f.replay&&arrived)message='回放 · '+message;
+  f.slowKey.hidden=t<endWhistle||done;
   const tick=arrived>0;
   if(tick){
    f.ticks.hidden=false;flightWord(f.ticks,done?'已收齐':'电子打钟');
@@ -5228,27 +5367,51 @@ const RaceCamera=(()=>{
   if(f.button){f.button.disabled=!f.active;f.button.hidden=pub||t>=endWhistle}
   if(f.autoButton){f.autoButton.hidden=pub||t>=endWhistle;f.autoButton.disabled=!!f.signal}
  }
- function clockPing(late){
-  if(!prefs.sound||!AC||document.hidden)return;
+ function audible(f){return prefs.sound&&AC&&AC.state==='running'&&!document.hidden&&!f.paused&&!f.done}
+ function effects(f){
+  if(!f.fx){
+   const bus=AC.createGain();bus.connect(AC.destination);
+   f.fx={ctx:AC,bus,voices:new Set(),count:0}
+  }
+  return f.fx
+ }
+ function tone(f,osc,gain,start,end){
+  const fx=effects(f);
+  fx.voices.add(osc);osc.onended=()=>fx.voices.delete(osc);
+  osc.connect(gain);gain.connect(fx.bus);osc.start(start);osc.stop(end)
+ }
+ function whistle(f){
+  if(!audible(f)&&!(f.active&&AC?.state==='suspended'&&prefs.sound&&!document.hidden))return;
+  try{
+   if(AC.state==='suspended')AC.resume().catch(()=>{});
+   const c=AC,now=c.currentTime;
+   for(const [from,to,dur,vol,delay] of [[1460,1990,.2,.053,0],[1910,1470,.42,.046,.14]]){
+    const osc=c.createOscillator(),v=c.createGain(),t=now+delay;
+    osc.frequency.setValueAtTime(from,t);osc.frequency.exponentialRampToValueAtTime(to,t+dur);
+    v.gain.setValueAtTime(.0001,t);v.gain.linearRampToValueAtTime(vol,t+.009);v.gain.exponentialRampToValueAtTime(.0001,t+dur);
+    tone(f,osc,v,t,t+dur+.01)
+   }
+  }catch(_){}
+ }
+ function clockPing(f,late){
+  if(!audible(f))return;
   try{
    const c=AC,start=c.currentTime;
+   f.chimeEnd=start+(late?.11:.23);
    for(let i=0;i<(late?1:2);i++){
     const osc=c.createOscillator(),v=c.createGain(),t=start+i*.115;
     osc.frequency.value=late?858:1680+i*405;
     v.gain.setValueAtTime(.0001,t);v.gain.linearRampToValueAtTime(.043,t+.005);v.gain.exponentialRampToValueAtTime(.0001,t+.086);
-    osc.connect(v);v.connect(c.destination);osc.start(t);osc.stop(t+.095)
+    tone(f,osc,v,t,t+.095)
    }
   }catch(_){}
  }
  // One bank of metal catches, then a widening rush of independent wing strokes.
  function openSound(f,t){
-  if(!prefs.sound||!AC||AC.state!=='running'||document.hidden||t>7.15)return;
+  if(t>7.15||!audible(f))return;
   try{
    const c=AC,now=c.currentTime;
-   if(!f.fx){
-    const bus=c.createGain();bus.connect(c.destination);
-    f.fx={ctx:c,bus,voices:new Set(),count:0}
-   }
+   effects(f);
    if(t>.557&&!f.cage){
     f.cage=true;
     for(let i=0;i<4;i++){
@@ -5256,7 +5419,7 @@ const RaceCamera=(()=>{
      trapHit(f.fx,'claw',.064,at,-.5+.32*i,.71+i*.12);
      const osc=c.createOscillator(),v=c.createGain();
      osc.frequency.setValueAtTime(810+i*203,at);osc.frequency.exponentialRampToValueAtTime(702+i*102,at+.15);
-     v.gain.setValueAtTime(.014,at);v.gain.exponentialRampToValueAtTime(.0001,at+.195);osc.connect(v);v.connect(f.fx.bus);osc.start(at);osc.stop(at+.21)
+     v.gain.setValueAtTime(.014,at);v.gain.exponentialRampToValueAtTime(.0001,at+.195);tone(f,osc,v,at,at+.21)
     }
    }
    if(t<.95||t<f.when)return;
@@ -5271,10 +5434,15 @@ const RaceCamera=(()=>{
  function stop(f){
   stopTrapAudio(f);
   const fx=f.fx;if(!fx)return;f.fx=null;
-  try{fx.bus.gain.setTargetAtTime(0,fx.ctx.currentTime,.005);for(const src of fx.voices)src.stop(fx.ctx.currentTime+.024)}catch(_){}
+  try{
+   const t=fx.ctx.currentTime,a=fx.bus.gain;
+   a.cancelScheduledValues(t);a.setTargetAtTime(0,t,.004);
+   if(fx.ctx.state!=='running')fx.bus.disconnect();
+   for(const src of fx.voices)src.stop(t+.024)
+  }catch(_){try{fx.bus.disconnect()}catch(_){}}
  }
  function aimPhase(t){return (t-startWhistle)/2.94}
- return {start,frame,update,stop,aimPhase,duration:totalTime,homeAt,endWhistle}
+ return {start,frame,update,progress,stop,whistle,slowArrival,aimPhase,duration:totalTime,homeAt,endWhistle}
 })();
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&fly?.mode==='race')RaceCamera.stop(fly)});
 
@@ -5400,6 +5568,8 @@ function flightAction(op,k){
   $('flight').querySelector('.flightControls [data-a=pause]').innerHTML=f.paused?ico('play')+' 继续':ico('pause')+' 暂停';return
  }
  if(f.paused)return;
+ if(op==='arrivalSlow'&&f.mode==='race'){RaceCamera.slowArrival(f,!f.resumeRate);return}
+ if(op==='rate'&&f.resumeRate){RaceCamera.slowArrival(f,false);return}
  if(op==='rate'){f.rate=f.rate===2?1:2;$('flight').querySelector('[data-a=rate]').textContent=f.rate+' 倍速';return}
  if(op==='autoBell'){
   if(f.mode==='race'&&(f.replay||f.event.publicLoft||f.signal||f.elapsed>=RaceCamera.endWhistle))return;
@@ -5409,7 +5579,8 @@ function flightAction(op,k){
  if(op==='focus'&&f.ids.includes(k)){f.entryId=k;f.lastUpdate=-100}
  if(op==='skip'){finishFlight(true);return}
  if(op!=='whistle'||!f.active||f.replay||f.mode==='race'&&(f.event.publicLoft||f.auto||f.elapsed>=RaceCamera.endWhistle))return;
- sound('whistle');f.pulse=f.elapsed;f.active=false;
+ if(f.mode==='race')RaceCamera.whistle(f);else sound('whistle');
+ f.pulse=f.elapsed;f.active=false;
  const dx=Math.abs(f.marker-.5),q=dx<=.105?3:dx<=.245?2:1;
  f.reaction=q===3?'好哨！进棚干脆。':q===2?'听见了，正在收翅。':'有点偏，再稳一稳。';
  if(f.mode==='train'){
@@ -5492,7 +5663,7 @@ function animateFlight(now){
  const {g,w,h}=setupCanvas(f.canvas,now,f.mode==='race'&&t<8);
  const info=f.mode==='train'?playTrap(f,g,w,h,t):RaceCamera.frame(f,g,w,h,t);
  if(prefs.motion)weatherScreen(g,w,h,f.weather,t,true);
- $('legbar').style.transform='scaleX('+(f.mode==='train'?p:t<3.7?t/3.7*.19:t<8?.19+(t-3.7)/4.3*.27:t<20.55?.46+(t-8)/12.55*.28:Math.min(1,.74+(t-20.55)/5.26*.26))+')';
+ $('legbar').style.transform='scaleX('+(f.mode==='train'?p:RaceCamera.progress(f,t))+')';
  if(t-f.lastUpdate>.105||p===1&&f.lastUpdate<f.duration){flightText(f,t,p,info);f.lastUpdate=t}
  if(f.active){
   let frac=f.mode==='train'?(t-1.3)/4.63:RaceCamera.aimPhase(t);
@@ -6610,7 +6781,7 @@ function settingsPage(){
  card('存档 '+prefs.slot+'　'+safe(S.name),small(cacheWarn?'本机存储不可用，请导出备份。':'本机自动保存 · '+F.labelTime(S.t)+' · '+new Date(S.saveTime||Date.now()).toLocaleTimeString('zh-CN'))+
  row(btn('slots','切换 / 新开','btn')+btn('export',ico('save')+' 导出','btn')+btn('import',ico('load')+' 导入','btn')+(readSlot(prefs.slot+'.old')?btn('restore','恢复上份备份','btn'):' '),'even'))+
  phoneSettings(),
- small('竖屏版 1.6.6')+btn('guide','玩法指南','btn')+btn('close','完成','btn green'),'medium')
+ small('竖屏版 1.6.7')+btn('guide','玩法指南','btn')+btn('close','完成','btn green'),'medium')
 }
 function slotsPage(){
  let body=[1,2,3].map(k=>{
