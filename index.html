@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta name="game-release" content="be5b5631a9018b">
+<meta name="game-release" content="e4d592d6edcef7">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#186352">
@@ -2927,10 +2927,21 @@ function wingEase(v){
 function strokeWing(g,sheet,r,side,phase,power,roll,alpha,detail,dir,depth,pose){
  const {sin,cos,max,min,abs}=Math;
  const facing=dir>=0?1:-1,near=side===facing;
- const brake=pose.brake||0,push=pose.push||0,fold=pose.fold||0;
- const wrist=pose.wrist||0;
+ const q=side*depth;
+ const nearWeight=.5+.5*side*dir;
+ const quarter=wingEase(abs(depth)*1.28);
+ const alight=pose.alight!=null&&pose.alight>=0;
+ const brake=pose.brake||0,push=pose.push||0,fold=alight?0:pose.fold||0;
+ const wrist=alight?0:pose.wrist||0;
  if(fold>.969)return;
  alpha*=1-wingEase((fold-.432)/.535);
+ const secs=alight?pose.alight*(near?1:1.072):0;
+ if(secs>=.178)return;
+ const elbow=wingEase((secs-.007)/.166);
+ const quills=wingEase((secs-.038)/.173);
+ const swing=wingEase((secs-.009)/.202);
+ const arc=swing*1.73;
+ if(secs>.14)alpha*=1-wingEase((secs-.14)/.038);
  const returnStroke=max(0,-sin(phase));
  const bent=returnStroke*returnStroke*power;
  const lag=.144+.48*bent+.18*brake;
@@ -2942,29 +2953,62 @@ function strokeWing(g,sheet,r,side,phase,power,roll,alpha,detail,dir,depth,pose)
  const tip=-1.29*cos(phase-lag)*power+bank-.053+.09*bent;
  const mid=.47*hum+.53*tip;
  const spread=1-.345*brake*max(0,sin(mid))-.19*push*max(0,sin(mid));
- const wingSide=mid>0;
+ // Seen from below, the two wings expose the same ventral surface in
+ // a bank. Derive both projected axes from the same shoulder frame.
+ const radial=cos(mid),drop=sin(mid);
+ const elevation=.43*quarter;
+ const alongX=dir,alongY=.064*dir*dir+elevation*depth-.105*bent-.17*brake-.39*fold;
+ const outwardX=-q*radial,outwardY=drop+elevation*side*dir*radial;
+ const facingArea=alongX*outwardY-alongY*outwardX;
+ const plan=wingEase((abs(depth)-.29)/.39);
+ const camber=.42*plan;
+ const exposed=side*facingArea;
+ const projected=exposed+plan*(.5*(exposed+Math.sqrt(exposed*exposed+.025))+camber*(1-wingEase(exposed/.56))-exposed);
+ // At a bank the chord rotates with the whole shoulder. Centralise
+ // the visible contour when viewed from directly ahead or behind.
+ const wingSide=projected>0;
  const top=wingSide?540:364,sw=wingSide?188:170,span=wingSide?287:264,heel=wingSide?23:20;
  const x0=wingSide?132:139;
- const length=(near?1:.924)*(1-.225*bent-.276*fold)*(1+.072*push);
- const yaw=abs(dir),q=side*depth;
+ const length=(.924+.076*nearWeight)*(1-.225*bent-.276*fold)*(1+.072*push);
  const stroke=sin(phase-.07);
- const edge=wingEase((.206-abs(mid))/.167)*wingEase((yaw-.55)*3.4)*(1-.8*abs(roll))*(1-fold);
+ const sidePass=1-wingEase((abs(depth)-.092)/.188);
+ const edge=wingEase((.171-abs(projected))/.16)*(1-fold)*sidePass;
  const ratio=wingSide?.896:.969;
- const chord=(near?1:.95)*(.955-.17*bent-.33*fold);
- const ax=dir*chord,ay=(.064*dir*dir-.35*abs(depth)-.108*bent-.17*brake-.39*fold)*chord;
- let x=52*dir-q*25+7*dir*stroke*power+13*dir*brake,y=-21+side*roll*22;
+ const chord=(.95+.05*nearWeight)*(.955-.17*bent-.33*fold);
+ // A single chord is shared by all the strips. A flipping normal on
+ // separate strips leaves a gap when the wrist goes through edge-on.
+ const len2=max(.13,outwardX*outwardX+outwardY*outwardY);
+ const rim=wingEase((.382-abs(projected))/.292)*(1-sidePass);
+ const face=projected+(wingSide?1:-1)*rim*max(0,.207*Math.sqrt(len2)-abs(projected));
+ const normal=side*(face-exposed)/len2;
+ let ax=(alongX+normal*outwardY)*chord,ay=(alongY-normal*outwardX)*chord;
+ if(alight){
+  const c=cos(arc),s=sin(arc),shrink=1-.756*wingEase((secs-.054)/.14);
+  const u=ax;ax=(u*c+ay*s)*shrink;ay=(-u*s+ay*c)*shrink
+ }
+ let x=(52-29*plan)*dir-q*(25+4*quarter)+7*dir*stroke*power+13*dir*brake;
+ let y=-10+side*roll*21+quarter*(9+6*side*dir);
  if(pose.rootX!=null){x=pose.rootX-q*22;y=pose.rootY+side*roll*21}
- const nearBias=near?-.139:.175;
+ if(alight){
+  x+=10*sin(elbow*Math.PI)-4*elbow;
+  y-=17*elbow+7*sin(Math.PI*swing)
+ }
+ const nearBias=.018-.157*side*dir;
+ const centre=x0-(wingSide?92:84);
+ const centred=max(plan,rim);
+ x+=ax*centre*centred;y+=ay*centre*centred;
  if(edge>.001){
-  g.save();g.translate(x,y);g.scale(facing,1);
-  g.rotate(-mid*.89-.087*bent-.08*brake);g.globalAlpha=alpha*edge;
-  g.drawImage(sheet,2*r,136*r,246*r,92*r,-(near?212:157),near?-29:-34,near?237:173,near?74:62);
+  g.save();g.translate(x,y);
+  const ex=outwardX-(.47+.35*bent)*dir,ey=outwardY-.106*bent;
+  g.rotate(Math.atan2(-ey,-ex));g.scale(1,facing);
+  g.globalAlpha=alpha*edge;
+  const cover=(188+18*nearWeight)*min(1.14,.55+.57*Math.hypot(ex,ey));
+  g.drawImage(sheet,2*r,136*r,246*r,92*r,-cover,-25,cover+26,55);
   g.restore()
  }
  if(edge>.995)return;
- g.globalAlpha=alpha*(1-edge*edge);
- const front=wingEase((abs(depth)-.718)/.24);
- const n=detail?(near?7:5):3;
+ g.globalAlpha=alpha*(1-wingEase((edge-.2)/.79));
+ const n=detail?7:4;
  let prev=0;
  for(let j=0;j<n;j++){
   const f=(j+.5)/n,out=wingEase((f-.255)/.46);
@@ -2973,23 +3017,26 @@ function strokeWing(g,sheet,r,side,phase,power,roll,alpha,detail,dir,depth,pose)
   // segments retain length, including the short moment the wing is edge-on.
   const closing=fold+(wrist-fold)*(1-out);
   const flow=cos(flex);
-  const sweep=-.075+nearBias-(.319+.145*slide)*flow*flow
+  const sweep=-.075+nearBias-(.319+.145*slide)*flow*flow*(1-.62*quarter)
     -(.39*out+.084)*bent+brake*(.07+.31*stroke-.225*out)
     +push*(.18*cos(phase)-.16*stroke)+.105*(1-out);
   const forward=sweep*(1-closing)+(-.655-.56*out)*closing;
   const vertical=sin(flex)*(1-closing)+(.15+.58*out)*closing;
   const lateral=flow*(1-closing)*(.965-.23*bent*out);
-  const dx=(forward*dir-q*lateral)*length*ratio;
-  const dy=(vertical-.08*bent*(1-out))*length*ratio*spread;
+  let dx=(forward*dir-q*lateral)*length*ratio;
+  let dy=(vertical-.08*bent*(1-out)+elevation*(side*dir*lateral+depth*forward))*length*ratio*spread;
+  if(alight){
+   // Wrist bends before the hand. A single continuous arc carries the
+   // primary tips past the tail while the elbow draws toward the flank.
+   const z=.66*swing+.34*(elbow+(quills-elbow)*out);
+   const radius=Math.hypot(dx,dy);
+   const a0=Math.atan2(dy,dx),angle=a0+(-Math.PI-.398-a0)*z+.238*sin(Math.PI*z)*out;
+   const reach=radius+((.49+.495*out)-radius)*z;
+   dx=cos(angle)*reach;dy=sin(angle)*reach
+  }
   const last=Math.round((span-heel)*(j+1)/n),start=j?prev:-heel,h=last-start;
   const overlap=j===n-1?0:min(5,1.42/(.21+Math.hypot(dx,dy)));
-  // Allow some chord thickness head-on, including the vertical downstroke.
-  const normal=(q<0?1:-1)*.319*chord/max(.37,Math.hypot(dx,dy));
-  const ux=ax+(dy*normal-ax)*front,uy=ay+(-dx*normal-ay)*front;
-  const det=ux*dy-uy*dx,span2=dx*dx+dy*dy;
-  const width=.183*wingEase((abs(depth)-.51)/.234)*Math.sqrt(span2);
-  const rim=(det<0?-1:1)*max(0,width-abs(det))/max(.1,span2);
-  g.save();g.transform(ux+dy*rim,uy-dx*rim,dx,dy,x,y);
+  g.save();g.transform(ax,ay,dx,dy,x,y);
   g.drawImage(sheet,top*r,(3+heel+start)*r,sw*r,(h+overlap)*r,-x0,j?0:-heel,sw,h+overlap);
   g.restore();
   x+=(last-prev)*dx;y+=(last-prev)*dy;prev=last
@@ -3000,7 +3047,7 @@ function drawFlightRig(g,x,y,size,sheet,cycle,bank=0,direction=1,alpha=1,glide=0
  const {sin,cos,sqrt,min,max,abs}=Math,dir=min(1,max(-1,direction)),sign=dir<0?-1:1;
  const yaw=abs(dir),depth=sqrt(max(0,1-dir*dir))*(pose.away?-1:1);
  const r=sheet.width/768,k=size/315,detail=size>=44;
- const power=1-.968*wingEase((glide-.01)/.94);
+ const power=(1-.968*wingEase((glide-.01)/.94))*(1-.59*wingEase((abs(depth)-.39)/.56));
  const phase=cycle+.122*sin(cycle)-.043*sin(2*cycle);
  const lift=(1-(pose.lock||0))*(.020*cos(phase-.51)-.004*cos(2*phase+.17))*power;
  const pitch=pose.pitch==null?bank*dir+.024*sin(phase-.4)*power*dir:pose.pitch*sign;
@@ -3011,16 +3058,20 @@ function drawFlightRig(g,x,y,size,sheet,cycle,bank=0,direction=1,alpha=1,glide=0
   strokeWing(g,sheet,r,side,phase,power,roll,alpha,detail,dir,depth,pose);
   g.restore()
  };
+ // Both shoulder joints are behind the breast in the head-on view.
+ const front=depth>.592;
  wing(-sign);
+ if(front)wing(sign);
  g.globalAlpha=alpha;
- if(pose.body)pose.body(g);
+ if(pose.body)pose.body(g,pitch);
  else{
   g.save();g.rotate(pitch);g.scale(sign,1);
   const torso=.34+.66*yaw;
   g.drawImage(sheet,2*r,2*r,356*r,128*r,-183*torso,-65,356*torso,128);
   g.restore()
  }
- wing(sign);
+ if(!front)wing(sign);
+ if(pose.cover)pose.cover(g);
  g.restore()
 }
 
@@ -3652,9 +3703,9 @@ const TrapFlight=(()=>{
   // Positive flight time points away from the board on both sides of contact.
   const u=back?-elapsed:elapsed;
   const air=smooth(0,back?.56:.48,u);
-  const wrist=back?smooth(.013,.269,elapsed):1-smooth(-.281,-.105,elapsed);
-  const fold=back?smooth(.065,.378,elapsed):1-smooth(-.202,-.016,elapsed);
-  const settle=back?sin(PI*smooth(-.013,.218,elapsed)):sin(PI*smooth(-.31,-.025,elapsed));
+  const wrist=back?smooth(.008,.206,elapsed):1-smooth(-.281,-.105,elapsed);
+  const fold=back?smooth(.042,.26,elapsed):1-smooth(-.202,-.016,elapsed);
+  const settle=back?sin(PI*smooth(-.014,.185,elapsed)):sin(PI*smooth(-.31,-.025,elapsed));
   const stretch=back?0:smooth(-.13,.006,elapsed)*(1-smooth(.01,.156,elapsed));
   const brace=back?1-smooth(.035,.353,elapsed):smooth(-.35,-.087,elapsed);
   const fan=back?smooth(-.506,-.111,elapsed)*(1-smooth(.02,.292,elapsed)):
@@ -3681,11 +3732,11 @@ const TrapFlight=(()=>{
   const f=sheet.width/768;
   const cut=(u,v,a,b,x,y,w,h)=>g.drawImage(sheet,u*f,v*f,a*f,b*f,x,y,w,h);
   const {air,settle,stretch,brace,fan,legs,fold}=pose;
-  const walk=back?smooth(.16,.36,elapsed):1-smooth(-.37,-.17,elapsed);
+  const walk=back?smooth(.261,.369,elapsed):1-smooth(-.37,-.17,elapsed);
   const z=stride,step=z-Math.floor(z);
   const bob=sin(2*turn*z-.65)*walk;
   const pitch=mix(.066+.014*bob+(back?.103:.32)*brace+.117*settle,back?.747:.41,air);
-  const squat=(back?50:46)*settle-24*stretch+3.6*bob+7*brace;
+  const squat=(back?39:46)*settle-24*stretch+3.6*bob+7*brace;
   const x0=226+(back?11:9)*settle+stretch*11,y0=222+squat;
   const ca=cos(pitch),sa=sin(pitch);
   const joint=(x,y)=>[x0+(x-226)*ca-(y-222)*sa,y0+(x-226)*sa+(y-222)*ca];
@@ -3697,7 +3748,7 @@ const TrapFlight=(()=>{
    const up=(planted?0:29*sin(turn*(w-.5)))*walk;
    const fall=back?(1-n)*21*(1-smooth(-.019,.055,elapsed)):0;
    const hip=joint(260-35*n,302);
-   const ahead=back?289-69*n:248-41*n;
+   const ahead=back?279-65*n:248-41*n;
    const heelX=mix(mix(ahead,ax,walk),back?158+31*n:107+45*n,legs);
    const heelY=mix((n?407:399)-up-fall,back?298:320,legs);
    if(legs<.99){
@@ -3723,9 +3774,9 @@ const TrapFlight=(()=>{
   LoftLife.neck(g,sheet,(a,b)=>[a,b],hx,hy,skull);
   cut(354,516,223,149,157,118,223,149);
   // When the arm lifts it reveals the unbarred flank underneath.
-  if(fold<.85){
+  if(fold<.97){
    const k=wing.width/768;
-   g.save();g.globalAlpha*=1-smooth(.15,.85,fold);g.translate(182,253);g.rotate(-.552);
+   g.save();g.globalAlpha*=1-(back?smooth(.76,.97,fold):smooth(.15,.85,fold));g.translate(182,253);g.rotate(-.552);
    for(let j=0;j<3;j++){
     g.save();g.globalAlpha*=.33+j*.247;
     g.beginPath();g.ellipse(0,0,151-14*j,83-6*j,0,0,turn);g.clip();
@@ -3734,7 +3785,24 @@ const TrapFlight=(()=>{
    g.restore()
   }
   // The visible tips slide over the coverts as the wrist tucks in.
-  if(fold>.018){
+  if(back&&elapsed>.068){
+   pose.cover=()=>{
+    // As the wrist comes in, the coverts slide outward over the
+    // narrowing fan. Its long feathers remain exposed until the end.
+    const open=1-smooth(.047,.232,elapsed);
+    const layer=smooth(.068,.192,elapsed);
+    g.save();g.scale(sign*315/(452*spanRatio),315/(452*spanRatio));g.translate(-226,-222);
+    g.translate(x0,y0);g.rotate(pitch);g.translate(-226,-222);
+    g.translate(270-8*open,192+4*open);
+    g.rotate(1.212*open);g.scale(1+.162*open,1-.074*open);
+    g.translate(-270,-192);
+    if(layer<1){
+     g.globalAlpha*=smooth(.068,.099,elapsed);
+     g.beginPath();g.ellipse(271,194,32+309*layer,23+266*layer,-.56,0,turn);g.clip()
+    }
+    cut(388,2,335,248,0,129,335,248);g.restore()
+   }
+  }else if(!back&&fold>.018){
    g.save();g.globalAlpha*=smooth(.012,.73,fold);
    g.translate(270,192);g.rotate(.31*(1-fold));g.translate(-270,-192);
    cut(388,2,335,248,0,129,335,248);g.restore()
@@ -3749,13 +3817,13 @@ const TrapFlight=(()=>{
   const strike=back?smooth(.21,.48,u):smooth(.13,.435,u);
   // The flight phase is unbounded. Match the last stroke at contact without
   // interpolating across the hundreds of radians in a full circuit.
-  const armPhase=back?(u>0?cycle-.47*(1-smooth(0,.26,u)):-.47-.37*smooth(0,.088,elapsed)):
+  const armPhase=back?(u>0?cycle-.25*(1-smooth(0,.235,u))+22*u*Math.exp(-u*14):-.25+.297*(1-Math.exp(-max(0,elapsed)*68))):
     (u>0?cycle-.36*(1-smooth(0,.21,u)):-.36-.50*a.fold);
   const k=315/(452*spanRatio);
   const pitch=bank*strike,arm=(back?-.24:.08)*(1-strike)+pitch;
   const shoulder=back?38:54;
   const view={brake:back?1-smooth(.19,.55,u):0,push:back?0:1-smooth(.13,.59,u),
-   fold:a.fold,wrist:a.wrist,lock:1-strike,pitch:arm,roll:mix(sign*(.088+.034*cos(2*t)),tilt,strike),
+   alight:back?elapsed:null,fold:a.fold,wrist:a.wrist,lock:1-strike,pitch:arm,roll:mix(sign*(.088+.034*cos(2*t)),tilt,strike),
    rootX:sign*mix(shoulder*k,52,strike),rootY:mix((-32+41*a.settle-23*a.stretch)*k,-21,strike)};
   const skin=smooth(.306,.465,u);
   if(skin<1)view.body=ctx=>{
@@ -3768,53 +3836,86 @@ const TrapFlight=(()=>{
     ctx.restore()
    }
    ctx.globalAlpha=opacity*(1-smooth(.26,1,skin));
-   perched(ctx,yard,wing,a,sign,t,stride,back,elapsed);ctx.globalAlpha=opacity
+   perched(ctx,yard,wing,a,sign,t,stride,back,elapsed);view.cover=a.cover;ctx.globalAlpha=opacity
   };
   o.paint(g,x,y,size,wing,armPhase,bank,sign,alpha,glide,bird.id,null,view)
  }
  // One pair of projected wings through the entire bank. When facing the
  // camera the breast hides the tail; going away the broad tail hides the feet.
- function around(g,wing,yard,dir,toward,roll){
+ function around(g,wing,yard,dir,toward,roll,pitch){
   const f=yard.width/768,r=wing.width/768,side=abs(dir),sign=dir<0?-1:1;
-  const turn=1-smooth(.19,.75,side),lean=roll*turn*(toward?-.72:.72);
-  g.save();g.rotate(lean);
-  // Keep the bird opaque as it turns. Shorten the visible tail, then let
-  // the breast occlude it on the inbound pass.
-  const length=.34+.66*side,opacity=g.globalAlpha;
+  const front=1-smooth(.395,.723,side),lean=roll*front*(toward?-.78:.78);
+  const opacity=g.globalAlpha,torso=.34+.66*side;
+  g.save();g.rotate(lean+pitch*(1-front));
+  // Rotate the breast with the shoulders. Keep the head comparatively
+  // level as the pigeon looks through the bend.
   function tail(){
-   g.save();g.translate(-38*dir,2);g.rotate(-1.49-.9*dir);
-   g.drawImage(wing,27*r,80*r,80*r,24*r,-74,-30,90,60);g.restore()
-  }
-  function head(){
-   g.save();g.translate(133*dir,-31-10*side);
-   g.save();g.beginPath();g.ellipse(0,7,31,40,0,0,turnAngle);g.clip();
-   g.drawImage(yard,148*f,354*f,118*f,117*f,-41,-20,82,79);
-   g.drawImage(wing,265*r,31*r,28*r,31*r,-41,-40,78,57);g.restore();
-   if(toward){
-    for(const k of [-1,1])if(k*dir>-.145){
-     oval(g,k*22+20*dir,-9,4.3,4.7,'#f59937');oval(g,k*22+20*dir,-9,2.6,3,'#211914')
-    }
-    const beak=38*dir;
-    polygon(g,[beak-9,2,beak+dir*43,21-15*side,beak+9,2],'#2c3036');oval(g,beak,1,8,5,'#ded7d2')
+   const aim=sign*smooth(0,.766,side);
+   g.save();g.translate(-54*dir,10);g.rotate(-1.57+1.53*aim-lean*(1-front));
+   g.scale(.862+.36*side,1-.55*side);
+   for(let i=-2;i<=2;i++){
+    g.save();g.rotate(i*.114);
+    g.drawImage(wing,31*r,82*r,66*r,20*r,-74,-16,100,32);g.restore()
    }
    g.restore()
   }
-  const turnAngle=PI*2;
-  if(turn>.001){
-   g.save();g.globalAlpha=opacity*turn;
+  function head(){
+   const hx=sign*(124*torso)*min(1,side/.543),hy=-34+4*side;
+   g.save();g.translate(hx,hy);g.rotate(-lean*.75);
+   const half=smooth(.417,.694,side);
+   if(half>=.999&&toward){
+    g.scale(torso*sign,1);
+    g.drawImage(wing,254*r,2*r,104*r,84*r,-53,-65-hy,104,84);
+    g.restore();return
+   }
+   g.scale(1-.24*half,1-.295*half);
+   // Emerald neck, slate crown and two lateral eyes. The forehead
+   // stays clear of the wing roots even at the steepest roll.
+   g.save();g.translate(-dir*18,16);g.rotate(dir*.85);
+   g.drawImage(yard,147*f,349*f,128*f,127*f,-37,-28,73,72);g.restore();
+   g.save();g.beginPath();g.ellipse(0,-4,31,29,0,0,PI*2);g.clip();
+   g.drawImage(yard,52*f,366*f,16*f,34*f,-33,-35,66,65);
+   const light=g.createLinearGradient(-25,-27,24,20);
+   light.addColorStop(0,'rgba(255,239,204,.4)');light.addColorStop(.48,'rgba(61,72,100,.1)');light.addColorStop(1,'rgba(12,17,40,.43)');
+   g.fillStyle=light;g.fillRect(-32,-34,65,65);g.restore();
+   if(toward){
+    const profile=smooth(.244,.57,side);
+    if(profile>0){
+     g.save();g.globalAlpha*=profile;g.scale(sign,1);
+     g.drawImage(yard,31*f,345*f,115*f,76*f,-34,-32,88,61);g.restore()
+    }
+    g.globalAlpha*=1-profile;
+    for(const k of [-1,1]){
+     const strength=smooth(-.22,-.08,k*dir);
+     if(!strength)continue;
+     const x=k*23+dir*24;
+     g.save();g.globalAlpha*=strength;
+     oval(g,x,-8,5.9,6.2,'#37251c');oval(g,x,-8,4.9,5.6,'#ef8b2d');
+     oval(g,x-.7*k,-8,3.2,3.6,'#1e1513');oval(g,x-1,-10,.94,1.2,'#ffffee');g.restore()
+    }
+    const beak=43*dir;
+    polygon(g,[beak-9,2,beak+dir*43,19-10*side,beak+9,2],'#262732');
+    polygon(g,[beak-8,2,beak+dir*43,17-10*side,beak+2,2],'#68687c');
+    oval(g,beak-3,1,5.7,4.7,'#ded7d2');oval(g,beak+3,1.5,5,4.4,'#f1e7e2')
+   }
+   g.restore()
+  }
+  if(front>.001){
+   g.save();g.globalAlpha=opacity*front;
    if(toward)tail();else head();g.restore()
   }
-  if(turn<1){
-   g.save();g.scale(sign,1);
-   g.beginPath();g.rect((-183+turn*126)*length,-82,(356-turn*191)*length,160);g.clip();
-   g.drawImage(wing,2*r,2*r,356*r,128*r,-183*length,-65,356*length,128);g.restore()
+  if(front<1){
+   g.save();g.scale(sign,1);g.beginPath();
+   const start=(-183+front*125)*torso;
+   const end=(toward&&front>.001?97:173-76*smooth(.038,.316,front))*torso;
+   g.rect(start,-82,end-start,160);g.clip();
+   g.drawImage(wing,2*r,2*r,356*r,128*r,-183*torso,-65,356*torso,128);g.restore()
   }
-  if(turn>.001){
-   g.save();g.globalAlpha=opacity*turn;
-   g.save();g.beginPath();g.ellipse(6*dir,7,46+36*side,47,0,0,turnAngle);g.clip();
-   g.drawImage(wing,117*r,33*r,142*r,86*r,-84,-55,168,111);g.restore();
-   if(toward)head();else tail();
-   g.restore()
+  if(front>.001){
+   g.save();g.globalAlpha=opacity*front;
+   g.save();g.beginPath();g.ellipse(5*dir,4,46+35*side,44,0,0,PI*2);g.clip();
+   g.drawImage(wing,132*r,34*r,125*r,84*r,-78,-54,155,109);g.restore();
+   if(toward){g.globalAlpha=opacity;head()}else tail();g.restore()
   }
   g.restore()
  }
@@ -3826,7 +3927,7 @@ const TrapFlight=(()=>{
    nearBoard(g,o,b,x,y,size,t,elapsed,back,cy,alpha,0,glide,bank,tilt);return
   }
   const scene={roll:tilt,away:!toward};
-  if(abs(dir)<.75&&ready(yard))scene.body=ctx=>around(ctx,wing,yard,dir,toward,tilt);
+  if(abs(dir)<.75&&ready(yard))scene.body=(ctx,pitch)=>around(ctx,wing,yard,dir,toward,tilt,pitch);
   o.paint(g,x,y,size,wing,cy,bank,dir,alpha,glide,b.id,null,scene)
  }
  function deckBird(g,o,r,cam,loc,t,back,alpha,scale=1){
@@ -3872,11 +3973,12 @@ const TrapFlight=(()=>{
   const yd=.345+many*.04+lane-.145*across+.016*cos(1.49*t+seed)+.026*sin(2*v+i*.21)
     +.027*react+wind+.017*sin(seed)-.023*sin(1.37*v+.12*i);
   const width=min(w,h*1.13)*(.073+.146*depth**1.29)*(1-.30*many)*(.97+.041*cos(i*3));
-  const yaw=across/sqrt(across*across+.218*curve*curve);
+  const yaw=across/sqrt(across*across+.343*curve*curve);
   const bank=(-.168*curve+.045*sin(t*2+seed)+.022*gust*sin(t*4.1))*yaw;
-  const turnBank=(.49+.135*abs(lag)+.08*cos(t*1.51+seed))*(1-.28*react);
+  const turnBank=(.173+.34*lag*lag+.041*cos(t*1.51+seed))*(1-.28*react);
   const coast=.5+.5*cos(1.93*t+seed*.94+.26*sin(t));
-  const glide=(.91-.28*gust)*smooth(.51,.946,coast)*(.58+.42*abs(lag))*(1-.85*react);
+  const line=(.91-.28*gust)*smooth(.51,.946,coast)*(.58+.42*abs(lag))*(1-.85*react);
+  const glide=line+(1-line)*.425*smooth(.68,.99,abs(lag))*(1-.67*react);
   return {x:xd*w,y:yd*h,size:width,yaw,bank,turnBank,depth,glide,toward:curve<0}
  }
  // Feet actually travel from the dark opening across the angled lip and back.
@@ -6380,7 +6482,7 @@ function settingsPage(){
  card('存档 '+prefs.slot+'　'+safe(S.name),small(cacheWarn?'本机存储不可用，请导出备份。':'本机自动保存 · '+F.labelTime(S.t)+' · '+new Date(S.saveTime||Date.now()).toLocaleTimeString('zh-CN'))+
  row(btn('slots','切换 / 新开','btn')+btn('export',ico('save')+' 导出','btn')+btn('import',ico('load')+' 导入','btn')+(readSlot(prefs.slot+'.old')?btn('restore','恢复上份备份','btn'):' '),'even'))+
  phoneSettings(),
- small('竖屏版 1.6.4')+btn('guide','玩法指南','btn')+btn('close','完成','btn green'),'medium')
+ small('竖屏版 1.6.5')+btn('guide','玩法指南','btn')+btn('close','完成','btn green'),'medium')
 }
 function slotsPage(){
  let body=[1,2,3].map(k=>{
