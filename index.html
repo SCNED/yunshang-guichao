@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta name="game-release" content="20fcccafe210f9">
+<meta name="game-release" content="3e36f1643ad1ce">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#186352">
@@ -1400,13 +1400,13 @@ textarea.urlField{height:3.88em;line-height:1.34;overflow-wrap:anywhere;resize:n
 
 @media(max-width:640px) and (orientation:portrait) and (max-aspect-ratio:61/100){
  #home .perch[data-n="4"] .b0,#home .perch[data-n="4"] .b3{width:min(26vw,13vh);height:min(26vw,13vh);bottom:calc(var(--floor) + min(12.6vh,27.5vw))}
- #home .perch[data-n="4"] .b0{left:18%}
- #home .perch[data-n="4"] .b3{left:82%}
+ #home .perch[data-n="4"] .b0{left:16.5%}
+ #home .perch[data-n="4"] .b3{left:83.5%}
  #home .perch[data-n="4"] .b1,#home .perch[data-n="4"] .b2{width:min(32vw,16.3vh);height:min(32vw,16.3vh)}
  #home .perch[data-n="4"] .b1{left:27.5%}
  #home .perch[data-n="4"] .b2{left:72.5%}
- #home .perch[data-n="4"] .b1 .nameplate{left:81%}
- #home .perch[data-n="4"] .b2 .nameplate{left:19%}
+ #home .perch[data-n="4"] .b1 .nameplate{left:85%}
+ #home .perch[data-n="4"] .b2 .nameplate{left:15%}
 }
 @media(max-width:355px) and (orientation:portrait){
  #home .perch[data-n="4"] .b0,#home .perch[data-n="4"] .b3{bottom:calc(var(--floor) + min(12vh,26vw))}
@@ -3095,11 +3095,12 @@ const LoftLife=(()=>{
  function stride(s,target,t,dt,quick){
   if(!s.move){
    const l=Math.abs(s.feet[0]-target),r=Math.abs(s.feet[1]-target);
-   let j=s.next;
+   // Lead with the foot on the side of travel. The trailing toes do not skate backwards.
+   let j=Math.abs(s.feet[0]-s.feet[1])<4?(target>s.body?0:1):s.next;
    if(Math.max(l,r)>9){
     if(Math.abs(s.feet[j]-target)<9)j=1-j;
-    const from=s.feet[j],to=from+clamp(target-from,-61,61);
-    s.move={j,from,to,begin:t,duration:(quick?.21:.285)+.038*sin(t+target)}
+    const from=s.feet[j],to=from+clamp(target-from,-49,56);
+    s.move={j,from,to,begin:t,duration:(quick?.235:.30)+.026*sin(t+target)}
    }
   }
   const up=[0,0],m=s.move;
@@ -3111,9 +3112,11 @@ const LoftLife=(()=>{
   const avg=(s.feet[0]+s.feet[1])/2;
   const prev=s.body;s.body+=(avg-s.body)*(1-Math.exp(-dt*21));
   // Pigeons stabilise their gaze, then bring the head forward on each stride.
-  const hold=m?(t-m.begin)/m.duration:0;
-  s.head+=((m?(sin(2*pi*(hold-.49))*12)*(m.to>m.from?1:-1):0)-s.head)*(1-Math.exp(-dt*19));
-  return {up,bob:-.18*(up[0]+up[1]),speed:clamp((s.body-prev)/Math.max(dt,.0001),-125,125)}
+  const hold=m?clamp((t-m.begin)/m.duration):0;
+  const reach=m?.50*(m.to-m.from)*(step(hold,.46,.83)-soft(hold)):0;
+  s.head+=(reach-s.head)*(1-Math.exp(-dt*29));
+  s.speed+=(clamp((s.body-prev)/Math.max(dt,.0001),-125,125)-s.speed)*(1-Math.exp(-dt*15));
+  return {up,bob:-.22*(up[0]+up[1]),speed:s.speed}
  }
  function leg(g,cut,near,hx,hy,px,up){
   const joint=near?223:273,shoe=near?407:397;
@@ -3133,15 +3136,23 @@ const LoftLife=(()=>{
   cut(tx,260+shoe-308,w,454-shoe,origin-joint,-2,w,454-shoe);
   g.restore()
  }
+ // Each perch has a different first cue. Short glances and quiet holds
+ // separate longer movements even on a new save, when all four birds arrive together.
+ const watch=[
+  ['walk','look','peck','idle','preen','look','walk','peck','look'],
+  ['drink','look','idle','walk','peck','look','preen','idle','look'],
+  ['look','preen','idle','walk','look','peck','idle','walk','look'],
+  ['look','walk','idle','peck','look','preen','walk','idle','look']
+ ];
  function routine(p,id,slot,n,owner,sick){
   const elapsed=p.t-p.epoch;
-  const beat=.95+.09*(.5+.5*sin(id*4.93));
-  const table=owner?['drink','look','walk','peck','preen','look','peck','walk']:
-   ['walk','peck','look','preen','peck','walk','look','preen'];
-  const offset=owner?-.26:slot===0?.05:slot===n-1?2.98:2.26;
-  const cue=offset+(elapsed*beat+.22*cos(id*3.47))/4.22;
-  const j=Math.floor(cue),u=pos(cue,1)*4.22;
-  let act=table[pos(j,table.length)],sec=u;
+  const lane=owner?1:slot===0?0:slot===n-1?3:2;
+  const beat=.966+.066*(.5+.5*sin(id*4.93));
+  const offset=[1.14,3.06,.68,1.96][lane]+.17*cos(id*3.47);
+  const cue=(elapsed-offset)*beat/4.22;
+  const j=Math.floor(cue);
+  let act=j<0?(lane===1?'look':'idle'):watch[lane][j%watch[lane].length],sec=j<0?elapsed:pos(cue,1)*4.22;
+  if(j===0&&lane===3)act='peck'
   if(sick){act='idle';sec=0}
   else{
    const age=p.t-p.food,b=p.t-p.refill,together=p.food===p.refill;
@@ -3159,8 +3170,8 @@ const LoftLife=(()=>{
   const t=p.t,k=size/452,res=sheet.width/768;
   let s=walkers.get(id);
   if(!s){
-   const loc=(slot%2?4:-24);
-   s={body:loc,feet:[loc,loc],time:t,head:0,next:id%2,dip:0,comb:0,drink:0,shake:0};
+   const loc=slot===0?-18:slot===n-1?-8:0;
+   s={body:loc,feet:[loc,loc],time:t,head:0,next:id%2,dip:0,comb:0,drink:0,speed:0,settled:loc,task:null,peek:0};
    walkers.set(id,s)
   }
   const dt=clamp(t-s.time,0,.1);s.time=t;
@@ -3172,49 +3183,68 @@ const LoftLife=(()=>{
   const sameDeck=water&&Math.abs(water.y-y)<size*.14&&(water.x-x)*face>0;
   const bx=sameDeck?(water.x-x)*face/k:0,bw=sameDeck?water.w/k:0;
   const sipX=bx-bw*.16;
-  const grainX=sameDeck?clamp(bx-bw*.66,140,221):compact?196:218+8*sin(id*5);
-  let dest=walk?(sec<1.48?54:sec<2.86?21:-16):groom?-24:19*sin(j*3+id);
-  if(eating)dest=clamp(grainX-272,-60,14);
-  if(drinking)dest=clamp(sipX-284,-57,35);
-  if(sick)dest=-5;
-  const foot=stride(s,dest*spread,t,dt,eating||drinking);
+  const rearRow=!sameDeck&&water&&water.y-y>size*.34;
+  const grainX=sameDeck?clamp(bx-bw*.66,140,221):compact?196:
+   rearRow&&(p.narrow||n===4)?168+4*sin(id*5):238+6*sin(id*5);
+  // Let a bird stand still to look around. Walk one way, then settle over the planted feet.
+  const task=act+'-'+j;
+  if(s.task!==task){
+   s.task=task;
+   let dest=s.settled;
+   if(walk)dest=s.body>18?-11*spread:(44+10*sin(id*2))*spread;
+   if(eating)dest=clamp(grainX-237,rearRow?-33:-49,13)*spread;
+   if(drinking)dest=clamp(sipX-273,-38,26)*spread;
+   s.settled=dest
+  }
+  const foot=stride(s,s.settled,t,dt,eating||drinking);
   const dx=s.body;
-  const f=clamp((sec-.77)*2.15,0,5.999),hit=Math.floor(f),theta=pos(f,1);
+  const f=clamp((sec-1.04)*2.32+.128*sin((sec-1.04)*5.32),0,5.999),hit=Math.floor(f),theta=pos(f,1);
   const rich=p.meal||p.open;
   const spots=rich?6:3,seedIndex=hit%spots;
   const tap=gate(theta,.08,.79,.33,.3),pick=seedPos(seedIndex),toward=seedPos(Math.min(hit+1,5)%spots);
   const seek=step(theta,.69,1);
   pick.x=blend(pick.x,toward.x,seek);pick.y=blend(pick.y,toward.y,seek);
-  const down=eating?gate(sec,.34,3.89,.47,.46):0;
-  const sip=drinking?gate(sec,.28,3.48,.73,.65):0;
-  const groomU=groom?gate(sec,.26,3.84,.65,.6):0;
-  const catchup=1-Math.exp(-dt*18);
-  for(const entry of [['dip',down],['comb',groomU],['drink',sip]])s[entry[0]]+=(entry[1]-s[entry[0]])*catchup;
-  const dip=s.dip,preen=s.comb,dr=s.drink,bend=dip+dr;
-  const nibble=preen*(.5+.5*sin(sec*14+sin(sec*5))),swallow=dr*(.5+.5*sin(16*sec));
+  const down=eating?gate(sec,.21,4.02,.81,.65):0;
+  const sip=drinking?gate(sec,.31,3.83,.9,.81):0;
+  const groomU=groom?gate(sec,.22,3.93,.81,.82):0;
+  // Limit the actual head speed even if a player refills the bowl mid-peck.
+  const catchup=1-Math.exp(-dt*20);
+  for(const [joint,goal] of [['dip',down],['comb',groomU],['drink',sip]]){
+   s[joint]+=clamp((goal-s[joint])*catchup,-2.24*dt,2.24*dt)
+  }
+  const norm=Math.max(1,s.dip+s.drink+s.comb);
+  const dip=s.dip/norm,preen=s.comb/norm,dr=s.drink/norm,bend=dip+dr;
+  const nibble=preen*(.5+.5*sin(t*10.2+salt+.82*sin(t*3.7))),swallow=dr*(.5+.5*sin(13*t+salt));
   const breath=(sin(clock*1.86)+.38*sin(2.9*clock))*(sick?1.1:1);
   const rest=sick?1:0;
   const crouch=32*bend+12*preen+17*rest;
   const bob=foot.bob+breath*1.65;
-  const lean=.519*bend+.058*tap*dip-.10*preen+foot.speed*.00037+.01*sin(clock)+.055*rest;
+  const lean=.484*bend+.041*tap*dip-.058*preen+foot.speed*.00029+.009*sin(clock)+.055*rest;
   const pivotX=230-32*bend-9*preen-clamp(194-grainX,0,34)*dip,pivotY=302+crouch+bob;
   const ca=cos(lean),sa=sin(lean);
   const anchor=(a,b)=>[pivotX+(a-230)*ca-(b-302)*sa,pivotY+(a-230)*sa+(b-302)*ca];
-  const normal=1-bend-preen,look=act==='look'?gate(sec,.3,3.84,.55,.58):0;
-  const dipAngle=.86+.125*tap;
+  const normal=1-bend-preen;
+  const glance=act==='look'?gate(sec,.09,3.96,.44,.58):0;
+  s.peek+=(glance-s.peek)*(1-Math.exp(-dt*10));
+  const look=s.peek;
+  const dipAngle=.79+.175*tap;
   const endX=190+grainX+pick.x-dx,endY=444+pick.y;
   const waterX=190+sipX-dx,waterY=444-.163*bw;
-  const bobHead=3*sin(clock*1.45)+s.head+look*10*sin(sec*3.55);
-  const headX=(318+bobHead)*normal+
-   (endX-61*cos(dipAngle)+34*sin(dipAngle)-10*(1-tap))*dip+
-   (waterX-61*cos(.93)+34*sin(.93))*dr+
-   (228+24*sin(sec*2.12)+nibble*4)*preen;
-  const headY=(29+bob+rest*35+look*7*cos(sec*3.9)+Math.abs(s.head)*.27)*normal+
-   (endY-61*sin(dipAngle)-34*cos(dipAngle)-55*(1-tap))*dip+
-   (waterY-61*sin(.93)-34*cos(.93)+swallow*2)*dr+
-   (108-8*sin(sec*2.12)+nibble*18)*preen;
-  const pitch=(.024*sin(clock*1.45)+.06*s.head/12+.18*look*sin(sec*3)+rest*.1)*normal+
-    dipAngle*dip+.93*dr+(1.46+.14*sin(sec*2.12)+.09*nibble)*preen;
+  const bobHead=2.7*sin(clock*.83)+s.head+look*(10*sin(clock*1.16)+5);
+  // The bill arcs around the crop. The neck follows the head instead of
+  // telescoping straight down through the breast halfway through a drink.
+  const arch=4*bend*(1-bend);
+  const combStep=sin(t*2.36+salt);
+  const headX=(318+bobHead)*normal+arch*(56+clamp(230-grainX,0,70)*.33)+
+   (endX-61*cos(dipAngle)+34*sin(dipAngle)+4*(1-tap))*dip+
+   (waterX-61*cos(.94)+34*sin(.94))*dr+
+   (267+17*combStep-7*nibble)*preen;
+  const headY=(29+bob+rest*35+look*6*cos(clock*1.52)+Math.abs(s.head)*.22)*normal-17*arch+
+   (endY-61*sin(dipAngle)-34*cos(dipAngle)-53*(1-tap))*dip+
+   (waterY-61*sin(.94)-34*cos(.94)+swallow*1.7)*dr+
+   (121+9*combStep+14*nibble)*preen;
+  const pitch=(.02*sin(clock*1.12)+.035*s.head/12+.145*look*sin(clock*1.09)+rest*.1)*normal+
+    dipAngle*dip+.94*dr+(1.26+.083*combStep+.104*nibble)*preen;
   const cut=(ux,uy,uw,uh,dx,dy,dw,dh)=>g.drawImage(sheet,ux*res,uy*res,uw*res,uh*res,dx,dy,dw,dh);
   if(owner){water.side=face;bowl(g,water,p,dr>.96?1:0)}
   g.save();g.translate(x,y);g.scale(k*face,k);g.translate(-190,-444);
@@ -3228,12 +3258,12 @@ const LoftLife=(()=>{
   const body=()=>{g.translate(pivotX,pivotY);g.rotate(lean);g.translate(-230,-302)};
   g.save();body();cut(1,1,380,338,0,98,380,338);g.restore();
   // Cervical chain follows the sternum, with the head independently aiming its bill.
-  const base=anchor(294,173),nx=headX-22-3*bend+53*preen,ny=headY+27-53*bend-34*preen;
-  const reach=dr*19+dip*18;
+  const base=anchor(294,173),nx=headX-22-4*bend-8*preen,ny=headY+27-57*bend-48*preen;
+  const reach=dr*18+dip*18+arch*7;
   for(let i=0;i<=7;i++){
    const a=i/7,b=4*a*(1-a);
-   const cx=blend(base[0],nx,a)+b*(reach+preen*23+1);
-   const cy=blend(base[1],ny,a)+b*(bend*-10-preen*24);
+   const cx=blend(base[0],nx,a)+b*(reach+preen*34+1);
+   const cy=blend(base[1],ny,a)+b*(bend*-17-preen*29);
    const radius=blend(72,40,a)+b*(swallow*3-8+breath*.8);
    g.save();g.translate(cx,cy);g.rotate(lean*(1-a)+(.08+1.74*bend-1.31*preen)*a);
    cut(i<2?397:i<6?149:273,352,120,120,-radius,-radius,radius*2,radius*2);
@@ -3242,8 +3272,8 @@ const LoftLife=(()=>{
   g.save();body();g.translate(256,202);g.rotate(preen*(-.064-.049*nibble)+.008*breath);g.translate(-256,-202-4*nibble);
   cut(388,2,335,248,0,129,335,248);g.restore();
   g.save();g.translate(headX,headY);g.rotate(pitch);
-  // Roll the head through a downward bill orientation before showing the far cheek.
-  if(preen>.63){g.rotate(-2.127+.16*step(preen,.65,.95));g.scale(-1,1)}
+  // Preen the front coverts with a continuous downward sweep, keeping
+  // the same cheek and eye visible for the entire contact and recovery.
   cut(1,344,144,105,-82,-29,144,105);
   const blink=pos(t*.93+salt,4.75);
   if(blink<.108||sick&&pos(t+id,6)<1.4){
@@ -3326,7 +3356,7 @@ function layoutYard(stage){
  if(bowl)bowl.y-=top;
  for(const a of list)a.y-=top;
  list.sort((a,b)=>a.y-b.y||a.j-b.j);
- stage.ht=ht;stage.top=top;stage.bowl=bowl;stage.rev=viewRev;
+ stage.width=bounds.width;stage.ht=ht;stage.top=top;stage.bowl=bowl;stage.rev=viewRev;
 }
 function showYard(t,now){
  const stage=yardView;
@@ -3334,13 +3364,13 @@ function showYard(t,now){
  if(stage.rev!==viewRev)layoutYard(stage);
  const {g}=setupCanvas(stage.layer,now);
  const p=LoftLife.phase(t,S.t,S.meal>=0,S.water,stage.fresh,S.seed);
- p.bowl=stage.bowl;
+ p.bowl=stage.bowl;p.narrow=stage.n===4&&stage.width<670&&!stage.compact;
  for(const a of stage.list){
   if(!a.sheet.complete||!a.sheet.naturalWidth)continue;
   const info=LoftLife.draw(g,a.sheet,a.x,a.y,a.size,a.dir,p,a.b.id,a.j,stage.n,a.sick,stage.compact);
   if(a.card.dataset.life!==info.action)a.card.dataset.life=info.action;
   const label=a.card.firstElementChild;
-  const mx=Math.round(a.nudge||info.dx*.22),my=Math.round(info.drop*(a.y<stage.ht-a.size*.6?.8:.4));
+  const mx=a.nudge||Math.round(info.dx*.18),my=0;
   const delta=mx+','+my;
   if(a.last!==delta){
    a.last=delta;label.style.transform='translate3d('+mx+'px,'+my+'px,0)'
@@ -4032,12 +4062,12 @@ const RaceLaunch=(()=>{
    const release=hinge(r,c)+.35+.141*rng()+2.34*Math.pow(min(1,wave/9),1.16);
    const x=columns[c]+27+55*rng(),y=485+73.5*r+39+rng()*9;
    const u=rng(),art=u<.45?0:u<.67?1:u<.75?2:u<.87?3:u<.945?4:5;
-   const sign=(c-3.5)*.074+rng()>.5?1:-1;
+   rng(); // retain the established slot distribution
    const lag=(.45-rng())*1.5+(.5-rng())*1.36+(.5-rng())*.48;
    const close=k===0||k===42||k===87||k===157||k===196||k===238||k===289;
-   a.push({k,x,y,release,sign,art,close,lag,pan:rng()*2-1,dy:rng()*2-1,
+   a.push({k,x,y,release,art,close,lag,pan:rng()*2-1,dy:rng()*2-1,
     radius:rng(),sweep:rng(),size:rng(),seed:T*rng(),speed:18.5+rng()*5.4,
-    join:1.32+rng()*.69,rank:rng(),lift:rng(),front:rng()})
+    spacing:rng(),rank:rng(),lift:rng(),front:rng()})
   }
   return {a,order:[],ready:0}
  }
@@ -4206,74 +4236,125 @@ const RaceLaunch=(()=>{
    g.fillStyle=grey?'#bdc9cd':'#203d5f';g.fillRect(0,-hud,w,H);g.globalAlpha=1
   }
  }
- // The launch path leaves the footboard moving towards camera. Lift and
- // forward speed build separately before each bird joins the turning line.
- function track(b,w,h,t,wide,span,cam){
-  const age=t-b.release,open=ease(.015,.29,age);
-  const v=clamp((age-.32)/b.join),join=v*v*(3-2*v),dj=6*v*(1-v)/b.join;
-  const live=1-join,near=b.close;
-  const ch=near?.39:.23;
-  let x=0,y=0,size=0,vx=0,vy=0,depth=0;
-  if(live>0){
-   if(!b.cam||b.w!==w||b.h!==h){b.cam=camera(w,h,b.release,wide);b.w=w;b.h=h}
-   const base=b.cam;
-   const p=ease(0,.22,age);
-   const sx=mix(cam.left+cam.scale*b.x,base.left+base.scale*b.x,p);
-   const sy=mix(cam.top+cam.scale*b.y,base.top+base.scale*b.y,p);
-   const pace=span*(ch*.58+.23*b.sweep)*(b.k===0?1:b.sign);
-   const lift=(.42+.24*b.lift)*h;
-   const drift=b.pan*span*.019,flap=sin(age*7.1)*drift;
-   x=sx+age*pace*(.5+.5*open)+flap;
-   y=sy-lift*age*(.25+.75*p)+.014*span*sin(age*8.1+b.seed)*open;
-   vx=pace+drift*7.1*cos(age*7.1);
-   vy=-lift*(.31+.69*p);
-   const follow=ease(.02,.69,age);
-   const peak=near?(b.k===0?.229:.124+.064*b.size):.029+.036*b.size;
-   size=mix(base.scale*(29+12*b.size),span*peak,follow);
-   depth=.17+.35*b.rank+follow*(near?.94:.29);
-  }
-  const leave=ease(6.34,7.34,t);
-  const phase=(t-6.89)*1.94+b.lag*(1.14-.37*leave)+.123*sin(t*1.5+b.seed);
-  const k=sin(phase),c=cos(phase);
-  const front=clamp(.48+.432*c+.16*b.front-.064);
-  const bend=1.94+.1845*cos(1.5*t+b.seed);
-  const radius=.224+.169*b.radius;
-  const spanX=.104-.025*c;
-  const rove=.013*sin(t*2+b.seed);
-  let tx=w*(.493+k*radius+spanX*b.pan+rove);
-  let ty=h*(.454+.117*c+.166*b.dy+.055*sin(2*phase+.85)+.02*cos(b.seed+t*1.68)+.044*b.pan);
-  let ux=w*(radius*bend*c+.026*cos(t*2+b.seed));
-  let uy=h*(-.117*bend*k+.11*bend*cos(2*phase+.85)-.0336*sin(b.seed+t*1.68));
-  let z=.24*front+.76*(b.rank*.4+front*.60),higher=.017*front**3;
-  const star=b.k===0;
-  let wing=span*(.012+.012*b.size+.004*b.rank+higher*.75);
-  if(near){
-   z+=.43*front;
-   wing+=span*(star?.10:.061)*front**4;
-  }
-  if(t>6.16){
-   const v1=clamp((t-6.16+.085*b.lag)/1.04),j=v1*v1*(3-2*v1),dx=6*v1*(1-v1)/1.04;
-   const endX=w*(.43+.643*(t-6.86)+.218*b.lag+.149*b.pan+.133*(b.sweep-.5));
-   const endY=h*(.49+.201*b.dy+.064*b.lag+.041*sin(t*3+b.seed)-.037*(t-6.9));
-   ux=mix(ux,.643*w,j)+dx*(endX-tx);uy=mix(uy,h*(.123*cos(t*3+b.seed)-.037),j)+dx*(endY-ty);
-   tx=mix(tx,endX,j);ty=mix(ty,endY,j);
-   if(star){
-    const zoom=ease(6.54,7.66,t);
-    tx=mix(tx,w*(.49+.055*(t-7.47)),zoom);
-    ty=mix(ty,h*(.502+.027*sin(t*3.4)),zoom);
-    ux=mix(ux,w*.6,zoom);uy=mix(uy,0,zoom);
-    z=mix(z,2,zoom);wing=mix(wing,span*.379,zoom)
+ // Project the flock onto a single banked circuit, with the birds crossing
+ // the frame together on the near side and tapering into their homeward line.
+ function orbit(b,w,h,t,p){
+  const star=b.k===0,speed=star?1.62:1.73;
+  const phase=(t-6.85)*speed+(star?-.33:b.lag*.91+.093*sin(t*1.4+b.seed));
+  const omega=speed+(star?0:.1302*cos(t*1.4+b.seed));
+  const k=sin(phase),c=cos(phase),radius=star?.274:.212+.154*b.radius;
+  const pan=star?-.14:b.pan;
+  const u=clamp((t-3.03)/1.86),rise=.14*u*u*(3-2*u);
+  const aspect=min(1,w/h),amplitude=.068+.072*aspect;
+  let x=.501+k*radius+.085*pan+.009*sin(1.75*t+b.seed);
+  let y=.299+rise+amplitude*c+.122*(star?-.43:b.dy)+.036*pan-.036*k+.012*cos(b.seed+t*1.7);
+  let vx=radius*omega*c+.01575*cos(1.75*t+b.seed);
+  let vy=.14*6*u*(1-u)/1.86-omega*(amplitude*k+.036*c)-.0204*sin(b.seed+t*1.7);
+  if(!star&&t>6.04){
+   // Each pigeon leaves on the tangent rather than being pulled backwards
+   // to the same endpoint. Slope and position both match at the tangent.
+   const edge=6.85-b.lag*.91/speed;
+   const d=t-edge;
+   if(d>0){
+    const g=.093*sin(t*1.4+b.seed);
+    const ang=speed*d;
+    x+=radius*(ang+sin(g)-k);
+    vx+=radius*(speed+(omega-speed)*cos(g)-omega*c);
+    const flatten=ease(0,.8,d);
+    y+=flatten*(amplitude*(1-c)+.036*k-.079*d);
+    vy+=flatten*(omega*(amplitude*k+.036*c)-.079)+6*clamp(d/.8)*(1-clamp(d/.8))/.8*(amplitude*(1-c)+.036*k-.079*d);
    }
   }
-  b.cx=mix(x,tx,join);b.cy=mix(y,ty,join);
-  vx=mix(vx,ux,join)+dj*(tx-x);vy=mix(vy,uy,join)+dj*(ty-y);
-  b.z=mix(depth,z,join)+.016*b.front;b.width=mix(size,wing,join);
-  b.direction=vx/sqrt(vx*vx+w*w*(.016+.055*k*k));
-  b.bank=clamp(vy/(abs(vx)+h*.17)*.56,-.67,.54)+.062*sin(b.seed+t*3.14);
-  b.alpha=ease(-.019,.065,age)*(.73+.27*clamp(b.z*1.39));
-  b.cycle=age*b.speed+b.seed+5.4*(1-Math.exp(-2.04*age))+.36*sin(age*4.4+b.seed);
-  b.glide=live*(1-open)*.53+join*.64*max(0,sin(b.seed*2.83+t*2.4))**6;
-  if(star&&leave){b.glide*=1-leave;b.direction=mix(b.direction,1,leave)}
+  const front=clamp(.51+.397*c+.109*b.front-.052);
+  p.x=x*w;p.y=y*h;p.vx=vx*w;p.vy=vy*h;
+  p.z=front*.62+b.rank*.38;
+  p.sz=(.013+.012*b.size+.005*b.rank)*(.77+.67*front)+(star?.038:b.close?.021:0)*front*front;
+ }
+ function plan(b,w,h,wide,span){
+  const star=b.k===0;
+  const cam=camera(w,h,b.release,wide);
+  const x=cam.left+cam.scale*b.x,y=cam.top+cam.scale*b.y;
+  const dt=star?1.29:1.24+.22*b.sweep+.14*b.spacing+.13*ease(2.5,3.4,b.release);
+  const a={w,h,dt,x,y};
+  orbit(b,w,h,b.release+dt,a);
+  // Cubic control points use the position and velocity of the flock at
+  // rendezvous. The first push is a low leap out, followed by a climbing arc.
+  const ex=a.x,ey=a.y,px=ex-a.vx*dt/3,py=ey-a.vy*dt/3;
+  const delta=px-x;
+  const kick=star?-.142:clamp(.395*delta/span+.029*b.pan,-.184,.184);
+  a.x0=x;a.y0=y;
+  a.x1=x+kick*span;a.y1=y-max(.086*h,(y-ey)*(.30+.17*b.lift));
+  a.x2=px;a.y2=py;a.x3=ex;a.y3=ey;
+  a.begin=cam.scale*(29+12*b.size);
+  a.peak=span*(star?.157:b.close?.084+.036*b.size:.026+.027*b.size);
+  a.turn=star?.51:.44+.21*b.front;
+  // A close pass needs enough lateral clearance for a legible profile.
+  // Pigeons whose path turns towards the lens stay behind the first rank.
+  if(!star&&b.close){
+   const at=a.turn/dt,q=1-at;
+   const v0=3*(q*q*(a.x1-x)+2*q*at*(px-a.x1)+at*at*(ex-px))/dt;
+   const v1=3*(.09*(a.x1-x)+.42*(px-a.x1)+.49*(ex-px))/dt;
+   const clear=v0*v1>0?ease(.045,.184,min(abs(v0),abs(v1))/w):0;
+   a.peak=mix(span*(.035+.016*b.size),a.peak,clear)
+  }
+  return a
+ }
+ function stroke(b,age){
+  return age*b.speed+b.seed+5.4*(1-Math.exp(-2.04*age))+.21*sin(age*4.4+b.seed)
+ }
+ function track(b,w,h,t,wide,span,cam,lead){
+  const age=t-b.release,star=b.k===0;
+  let a=b.plan;
+  if(!a||a.w!==w||a.h!==h)a=b.plan=plan(b,w,h,wide,span);
+  const u=clamp(age/a.dt),q=1-u;
+  let vx,vy;
+  if(u<1){
+   // No per-frame easing between unrelated moving points: there is a
+   // single path from the actual opening to a point on the flight line.
+   b.cx=q*q*q*a.x0+3*q*q*u*a.x1+3*q*u*u*a.x2+u*u*u*a.x3;
+   b.cy=q*q*q*a.y0+3*q*q*u*a.y1+3*q*u*u*a.y2+u*u*u*a.y3;
+   vx=3*(q*q*(a.x1-a.x0)+2*q*u*(a.x2-a.x1)+u*u*(a.x3-a.x2))/a.dt;
+   vy=3*(q*q*(a.y1-a.y0)+2*q*u*(a.y2-a.y1)+u*u*(a.y3-a.y2))/a.dt;
+   const near=ease(0,a.turn,age),away=ease(a.turn,a.dt,age);
+   b.width=mix(mix(a.begin,a.peak,near),a.sz*span,away);
+   b.z=mix(.17+.31*b.rank+near*(b.close?.94:.29),a.z,away)
+  }else{
+   const p=b.air||(b.air={});
+   orbit(b,w,h,t,p);
+   b.cx=p.x;b.cy=p.y;vx=p.vx;vy=p.vy;b.width=p.sz*span;b.z=p.z
+  }
+  const zoom=star?ease(6.25,7.20,t):0;
+  const turn=(.135+.055*ease(.4,.83,u))*w+.155*abs(vy);
+  b.direction=vx/sqrt(vx*vx+turn*turn);
+  b.bank=clamp(vy/(abs(vx)+h*.3)*.74,-.61,.48)+.047*sin(b.seed+t*3.14);
+  b.alpha=ease(-.019,.065,age)*(.76+.24*clamp(b.z*1.39));
+  b.cycle=stroke(b,age);
+  b.glide=(1-ease(.01,.18,age))*.39+ease(.81,1.6,age)*.62*max(0,sin(b.seed*2.83+t*2.4))**6;
+  if(zoom){
+   const path=lead?lead(t):null;
+   const level=path||{x:w*.50,y:h*.486,size:span*.354,bank:0,glide:0,cycle:b.cycle};
+   if(zoom<1){
+    // Camera tracks the lead bird at the front of the group; a linear
+    // continuation avoids the bird overshooting the center of the lens.
+    const run=t-6.25;
+    const q=b.exit||(b.exit={});orbit(b,w,h,6.25,q);b.cx=q.x+q.vx*run;
+    b.cy=q.y+q.vy*run;
+   }
+   b.cx=mix(b.cx,level.x,zoom);b.cy=mix(b.cy,level.y,zoom);
+   b.width=mix(b.width,level.size,zoom);
+   b.direction=mix(b.direction,1,zoom);
+   b.bank=mix(b.bank,level.bank,zoom);
+   b.glide=mix(b.glide,level.glide,zoom);
+   b.alpha=mix(b.alpha,1,zoom);b.z=mix(b.z,2,zoom);
+   if(path){
+    if(b.focus!==path.art||b.phaseOffset==null||b.subject!==path.id){
+     b.focus=path.art;b.subject=path.id;
+     b.phaseOffset=T*Math.round((stroke(b,7.2-b.release)-lead(7.2).cycle)/T)
+    }
+    b.cycle=mix(b.cycle,path.cycle+b.phaseOffset,zoom);
+    b.artOverride=path.art
+   }
+  }
  }
  function shadow(g,x,y,size,cycle,face,bank){
   const r=size*.5,up=r*1.39*cos(cycle);
@@ -4288,7 +4369,7 @@ const RaceLaunch=(()=>{
   const x=b.cx,y=b.cy,size=b.width,angle=b.cycle;
   const alpha=b.alpha,face=b.direction;
   if(alpha<.01)return;
-  const sheet=o.wing&&o.wing(mine?mine.art:colors[b.art]);
+  const sheet=o.wing&&o.wing(b.artOverride!=null?b.artOverride:mine?mine.art:colors[b.art]);
   if((mine||b.close||size>span*.083)&&o.paint&&loaded(sheet)){
    o.paint(g,x,y,size,sheet,angle,b.bank,face,alpha,b.glide);return
   }
@@ -4320,7 +4401,9 @@ const RaceLaunch=(()=>{
    const b=s.a[j];
    if(t<b.release)continue;
    released++;
-   track(b,w,h,t,wide,span,cam);
+   if(!b.k&&t>=7.23&&o.leadPose)continue;
+   b.artOverride=null;
+   track(b,w,h,t,wide,span,cam,o.leadPose);
    const r=b.width*1.2;
    if(b.cx< -r||b.cx>w+r||b.cy< -r-(o.top||0)||b.cy>h+r+(o.bottom||0))continue;
    rows.push(b)
@@ -4408,12 +4491,27 @@ const RaceCamera=(()=>{
   if(t<homeAt)return (.48+(km-1.12)*(t-7.55)/(homeAt-7.55))/km;
   return 1-.64/km*(1-smooth(homeAt,homeAt+4.42,t))
  }
+ // The last approach and the first chase frame use the same bird, lens and wing clock.
+ // Coordinates here are local to the strip between the two HUD panels.
+ function leadPose(f,w,h,t){
+  const e=f.event,o=f.stage,area=h-o.top-o.bottom;
+  const focus=f.trackById.get(f.entryId),id=focus.id;
+  const gust=weatherGust(e.weather,t),zoom=smooth(7.36,9.3,t)*(1-.42*smooth(18.95,20.95,t));
+  const size=min(w*(.31+.18*zoom),area*(.29+.14*zoom));
+  const x=w*(.50+.031*sin((t-8)*.745)),y=area*(.472+.035*sin(t*1.15)+gust*.015);
+  const glide=max(0,sin(t*1.46+id))**4*(e.weather.windKm>=27?.38:.96);
+  const bank=.044*cos(t*2+id)+gust*.051-.053*sin((t-7.7)*1.15);
+  const cycle=t*(18.45+sin(id)*1.55+min(3,e.weather.windKm*.083))+id*2;
+  return {x,y,size,cycle,bank,glide,art:focus.art,gust,id}
+ }
+ function drawFocus(g,o,t){
+  const a=o.leadPose(t);
+  paintPigeon(g,a.x,o.top+a.y,a.size,a.art,a.cycle,a.bank,1,1,a.glide,a.id);
+ }
  function airRace(f,g,w,h,t){
   const e=f.event,o=f.stage,area=h-o.top-o.bottom;
   const focus=f.runners.find(b=>b.id===f.entryId),star=f.trackById.get(f.entryId);
-  const gust=weatherGust(e.weather,t),zoom=smooth(7.36,9.3,t)*(1-.42*smooth(18.95,20.95,t));
-  const scale=min(w*(.31+.18*zoom),area*(.29+.14*zoom));
-  const cx=w*(.50+.031*sin((t-8)*.745)),cy=o.top+area*(.472+.035*sin(t*1.15)+gust*.015);
+  const {gust,x:cx,y,size:scale}=o.leadPose(t),cy=o.top+y;
   const others=f.runners.filter(b=>b!==focus).concat(f.pack);
   const spread=t-7.7;
   const widths=[[.137,.337,.33],[.855,.664,.35],[.815,.149,.24],[.202,.781,.205],[.916,.38,.226],[.084,.59,.217],[.395,.134,.117],[.654,.755,.19],[.035,.123,.157],[.703,.29,.144],[.945,.836,.14],[.661,.1,.14]];
@@ -4429,9 +4527,7 @@ const RaceCamera=(()=>{
    const a=(own?.99:.66+k*.88)*smooth(7.3,8.17,t);
    paintPigeon(g,x,y,size,b.art,t*(19.7+sin(b.id)*2.1)+b.id*2,.05*sin(t*2+b.id)+gust*.042,1,a,max(0,sin(t*1.51+b.id*5))**4,b.id)
   }
-  const glide=max(0,sin(t*1.46+focus.id))**4*(e.weather.windKm>=27?.38:.96);
-  const bank=.044*cos(t*2+focus.id)+gust*.051-.053*sin(spread*1.15);
-  paintPigeon(g,cx,cy,scale,focus.art,t*(18.45+sin(focus.id)*1.55+min(3,e.weather.windKm*.083))+focus.id*2,bank,1,1,glide,focus.id);
+  if(t>=8)drawFocus(g,o,t);
   if(t>8.32&&t<20.45)chaseLabel(g,focus,cx,min(cy+.795*scale+9,o.top+area-18),'暂列 '+star.live+' · '+focus.name);
  }
  function stageFrame(f,g,w,h,t,home,opacity){
@@ -4462,6 +4558,7 @@ const RaceCamera=(()=>{
    o.top=round(f.card.getBoundingClientRect().bottom)+5;
    o.bottom=round(h-f.controls.getBoundingClientRect().top)+3;
    if(o.top+o.bottom>h*.71){o.top=min(o.top,h*.397);o.bottom=min(o.bottom,h*.31)}
+   o.leadPose=at=>leadPose(f,w,h,at);
    f.rev=viewRev
   }
   if(!f.replay&&f.auto&&!f.signal&&t>=21.79&&t<endWhistle){
@@ -4469,10 +4566,13 @@ const RaceCamera=(()=>{
   }
   f.course=raceDistance(f,t);
   f.phase=t<3.7?0:t<7.95?1:t<homeAt?2:t<homeAt+4.4?3:4;
-  if(t>7.23&&t<homeAt+.64){
+  if(t>=7.23&&t<homeAt+.64){
    horizon(f,w,h,g,t,f.course);pace(f,f.course,t);airRace(f,g,w,h,t)
   }
-  if(t<8)stageFrame(f,g,w,h,t,false,1-smooth(7.23,8,t));
+  if(t<8){
+   stageFrame(f,g,w,h,t,false,1-smooth(7.23,8,t));
+   if(t>=7.23)drawFocus(g,o,t)
+  }
   else if(t>=homeAt)stageFrame(f,g,w,h,t,true,smooth(homeAt,homeAt+.64,t));
   if(t>=8)f.released=o.total;
   if(t>=8&&t<homeAt)f.layer=null;
@@ -4646,6 +4746,30 @@ function setupCanvas(canvas,now,release=false){
 }
 function flightHeading(v,span){return 2*wingEase(.5+.5*v/span)-1}
 let fly=null,homeRaf=0,lastHome=0,ambient=0;
+// While the birds stand on the deck, two small, loose files pass over the valley.
+// Offsets follow the tangent of a single orbit. The far file crosses more slowly
+// and its members bank individually rather than flipping in place at the edge.
+const valleyFlock=[
+ [0,0,.018,0,0],[-.31,-.055,-.021,1,2.7],[.26,-.027,.049,4,1.4],
+ [-.55,.008,.04,3,5.3],[.43,.057,-.014,1,4.1],[-.81,.041,-.062,0,.45],
+ [-.97,-.031,.017,2,3.8]
+];
+function loftSky(g,w,h,t){
+ const {sin,cos}=Math;
+ const wide=w>=650,span=Math.min(w,wide?1120:570);
+ const centre=wide?.446:.412,y0=wide?.21:.33;
+ for(const [lag,across,up,coat,offset] of valleyFlock){
+  const a=.37*t+.41+lag+.035*sin(.92*t+offset),near=Math.cos(a),s=Math.sin(a);
+  const r=(wide?.305:.284)+across+.009*sin(t*.69+offset);
+  const x=w*(centre+r*s)+sin(offset*3.3)*.012*span;
+  const y=h*y0+span*((.061+.47*across)*near+up*.63+.006*sin(t*1.67+offset));
+  const dir=near/Math.sqrt(near*near+.128*s*s);
+  const bank=-.19*s+.049*cos(t*1.04+offset);
+  const size=(.031+.008*near+.003*cos(offset))*span;
+  const coast=Math.max(0,sin(1.42*t+offset))**4*.93;
+  paintPigeon(g,x,y,size,coat,t*(21.6+1.43*cos(offset))+offset,bank,dir,.68+.11*near,coast)
+ }
+}
 function animateHome(now){
  homeRaf=requestAnimationFrame(animateHome);
  if(fly||V.page||document.hidden||!prefs.motion){lastHome=now;return}
@@ -4653,14 +4777,7 @@ function animateHome(now){
  const {g,w,h}=setupCanvas($('skylife'),now);
  showYard(ambient,now);
  const t=ambient,wx=F.weather(S,0);weatherScreen(g,w,h,wx,t,false,true);
- for(let k=0;k<9;k++){
-  let theta=t*.235-k*.078;
-  const spread=Math.min(1,w/1000);
-  let x=w*(.47+.215*Math.sin(theta+.09*Math.sin(k*11)))+Math.cos(k*14)*w*.027;
-  let y=h*((w<650?.34:.215)+.034*Math.cos(theta+k*.8)+.012*Math.sin(t*1.3+k*2));
-  let r=(22+6*Math.cos(theta)+3*Math.sin(k))*Math.max(.58,spread);
-  paintPigeon(g,x,y,r,0,t*(21+k*.58)+k*5,Math.sin(t*.8+k)*.13,flightHeading(Math.cos(theta),.127),.63+.22*Math.sin(k*2),Math.max(0,Math.sin(k+t*1.1))**4)
- }
+ loftSky(g,w,h,t);
  weatherScreen(g,w,h,wx,t,true,true);
  if(wx.sky>1)return;
  for(let k=0;k<19;k++){
@@ -5913,7 +6030,7 @@ function settingsPage(){
  card('存档 '+prefs.slot+'　'+safe(S.name),small(cacheWarn?'本机存储不可用，请导出备份。':'本机自动保存 · '+F.labelTime(S.t)+' · '+new Date(S.saveTime||Date.now()).toLocaleTimeString('zh-CN'))+
  row(btn('slots','切换 / 新开','btn')+btn('export',ico('save')+' 导出','btn')+btn('import',ico('load')+' 导入','btn')+(readSlot(prefs.slot+'.old')?btn('restore','恢复上份备份','btn'):' '),'even'))+
  phoneSettings(),
- small('竖屏版 1.6')+btn('guide','玩法指南','btn')+btn('close','完成','btn green'),'medium')
+ small('竖屏版 1.6.1')+btn('guide','玩法指南','btn')+btn('close','完成','btn green'),'medium')
 }
 function slotsPage(){
  let body=[1,2,3].map(k=>{
