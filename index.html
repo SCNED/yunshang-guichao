@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta name="game-release" content="7cff3b7b4a78a9">
+<meta name="game-release" content="be5b5631a9018b">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#186352">
@@ -2918,84 +2918,109 @@ function sampleFrame(now){
 }
 window.addEventListener('resize',()=>{if(fly)fly.redraw=true});
 
-// Orthographic wing rig. Units are relative to the eye, with a 315-unit bill-to-tail span.
-// Shoulder and carpus have distinct strokes. Span depth drives the foreshortening,
-// so the feather tips continue past the wrist at the end of the power stroke.
+// Pigeon wing in shoulder coordinates. The local span follows the humerus,
+// wrist and primary feathers. Project heading and bank separately so the
+// outboard wing can remain visible all the way around a turn.
 function wingEase(v){
  v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)
 }
-function strokeWing(g,sheet,r,side,phase,amount,roll,alpha,detail,yaw,turn){
- const front=side===1;
- const down=Math.sin(phase),back=Math.max(0,-down);
- const bank=side*roll,lag=.16+.17*back;
- const arm=-(1.19+.05*down)*Math.cos(phase+.085)*amount+bank-.022;
- const hand=-1.37*Math.cos(phase-lag)*amount+bank-.008;
- const broad=(arm* .52+hand*.48);
- // The returning wrist folds. On the power stroke, primaries spread and the
- // projected shoulder advances slightly relative to the other wing.
- const fold=back*back*amount;
- const shrink=1-(front?1:1.12)*fold*.205;
- const z=Math.cos(broad);
- const face=broad>0;
- const sweep=(front?.659:.35)+fold*(front?.18:.10);
- const pitch=-.072+.157*z*z-.05*fold;
- const chord=(front?1:.94)*(1-.13*fold)*(.44+.56*yaw);
- const edge=wingEase((.27-Math.abs(broad))/.206);
- const rootX=185+(front?61:64)*yaw+side*turn*18,rootY=front?246:242;
- let xx=rootX,yy=rootY;
- if(edge<1){
-  const sx=face?540:364,sw=face?188:170,x0=face?132:139;
-  const sy=3,span=face?287:264,heel=face?23:20;
-  const n=detail?(front?6:3):1;
-  g.globalAlpha=alpha*(1-edge*edge);
-  let lastY=0;
-  for(let j=0;j<n;j++){
-   const s=(j+.5)/n;
-   const blade=wingEase((s-.29)/.47);
-   const angle=n===1?broad:broad+(arm+(hand-arm)*blade-broad)*wingEase((Math.abs(broad)-.12)*1.75);
-   const depth=Math.cos(angle);
-   const flex=.94*shrink*(front?1:.94);
-   const dx=-(sweep*depth*depth+fold*.13*blade)*flex*yaw+(front?0:.103*yaw)+side*turn*depth*.91*flex;
-   const dy=Math.sin(angle)*flex+dx*pitch;
-   const endY=Math.round((span-heel)*(j+1)/n);
-   const startY=j===0?-heel:lastY;
-   const extent=endY-startY;
-   // All edges share the same chord basis; adjacent panels meet at the joint.
-   g.save();g.transform(chord,pitch*chord,dx,dy,xx,yy);
-   const margin=j+1<n?Math.min(5,1.6/(.28+Math.abs(Math.sin(angle)))):0;
-   g.drawImage(sheet,sx*r,(sy+heel+startY)*r,sw*r,(extent+margin)*r,-x0,j===0?-heel:0,sw,extent+margin);
-   g.restore();
-   xx+=(endY-lastY)*dx;yy+=(endY-lastY)*dy;lastY=endY
-  }
- }
- if(edge>0){
-  g.globalAlpha=alpha*edge;
-  g.save();g.translate(rootX,rootY);g.rotate(-broad*.95-.025*fold);
-  if(turn)g.scale(yaw-turn*side,1);
-  g.drawImage(sheet,2*r,136*r,246*r,92*r,-(front?224:156),front?-39:-34,front?242:179,front?87:75);
+function strokeWing(g,sheet,r,side,phase,power,roll,alpha,detail,dir,depth,pose){
+ const {sin,cos,max,min,abs}=Math;
+ const facing=dir>=0?1:-1,near=side===facing;
+ const brake=pose.brake||0,push=pose.push||0,fold=pose.fold||0;
+ const wrist=pose.wrist||0;
+ if(fold>.969)return;
+ alpha*=1-wingEase((fold-.432)/.535);
+ const returnStroke=max(0,-sin(phase));
+ const bent=returnStroke*returnStroke*power;
+ const lag=.144+.48*bent+.18*brake;
+ // On recovery the elbow leads and the outer quills trail behind it. On
+ // approach the shoulder sweeps forward while the toes reach for the board.
+ const bank=side*roll,slide=1-power;
+ const high=1.12+.19*push;
+ const hum=-high*cos(phase+.075)*power+bank-.11-.18*bent;
+ const tip=-1.29*cos(phase-lag)*power+bank-.053+.09*bent;
+ const mid=.47*hum+.53*tip;
+ const spread=1-.345*brake*max(0,sin(mid))-.19*push*max(0,sin(mid));
+ const wingSide=mid>0;
+ const top=wingSide?540:364,sw=wingSide?188:170,span=wingSide?287:264,heel=wingSide?23:20;
+ const x0=wingSide?132:139;
+ const length=(near?1:.924)*(1-.225*bent-.276*fold)*(1+.072*push);
+ const yaw=abs(dir),q=side*depth;
+ const stroke=sin(phase-.07);
+ const edge=wingEase((.206-abs(mid))/.167)*wingEase((yaw-.55)*3.4)*(1-.8*abs(roll))*(1-fold);
+ const ratio=wingSide?.896:.969;
+ const chord=(near?1:.95)*(.955-.17*bent-.33*fold);
+ const ax=dir*chord,ay=(.064*dir*dir-.35*abs(depth)-.108*bent-.17*brake-.39*fold)*chord;
+ let x=52*dir-q*25+7*dir*stroke*power+13*dir*brake,y=-21+side*roll*22;
+ if(pose.rootX!=null){x=pose.rootX-q*22;y=pose.rootY+side*roll*21}
+ const nearBias=near?-.139:.175;
+ if(edge>.001){
+  g.save();g.translate(x,y);g.scale(facing,1);
+  g.rotate(-mid*.89-.087*bent-.08*brake);g.globalAlpha=alpha*edge;
+  g.drawImage(sheet,2*r,136*r,246*r,92*r,-(near?212:157),near?-29:-34,near?237:173,near?74:62);
   g.restore()
  }
+ if(edge>.995)return;
+ g.globalAlpha=alpha*(1-edge*edge);
+ const front=wingEase((abs(depth)-.718)/.24);
+ const n=detail?(near?7:5):3;
+ let prev=0;
+ for(let j=0;j<n;j++){
+  const f=(j+.5)/n,out=wingEase((f-.255)/.46);
+  const flex=hum+(tip-hum)*out;
+  // Fold the hand against the flank after the wrist has dropped. Both
+  // segments retain length, including the short moment the wing is edge-on.
+  const closing=fold+(wrist-fold)*(1-out);
+  const flow=cos(flex);
+  const sweep=-.075+nearBias-(.319+.145*slide)*flow*flow
+    -(.39*out+.084)*bent+brake*(.07+.31*stroke-.225*out)
+    +push*(.18*cos(phase)-.16*stroke)+.105*(1-out);
+  const forward=sweep*(1-closing)+(-.655-.56*out)*closing;
+  const vertical=sin(flex)*(1-closing)+(.15+.58*out)*closing;
+  const lateral=flow*(1-closing)*(.965-.23*bent*out);
+  const dx=(forward*dir-q*lateral)*length*ratio;
+  const dy=(vertical-.08*bent*(1-out))*length*ratio*spread;
+  const last=Math.round((span-heel)*(j+1)/n),start=j?prev:-heel,h=last-start;
+  const overlap=j===n-1?0:min(5,1.42/(.21+Math.hypot(dx,dy)));
+  // Allow some chord thickness head-on, including the vertical downstroke.
+  const normal=(q<0?1:-1)*.319*chord/max(.37,Math.hypot(dx,dy));
+  const ux=ax+(dy*normal-ax)*front,uy=ay+(-dx*normal-ay)*front;
+  const det=ux*dy-uy*dx,span2=dx*dx+dy*dy;
+  const width=.183*wingEase((abs(depth)-.51)/.234)*Math.sqrt(span2);
+  const rim=(det<0?-1:1)*max(0,width-abs(det))/max(.1,span2);
+  g.save();g.transform(ux+dy*rim,uy-dx*rim,dx,dy,x,y);
+  g.drawImage(sheet,top*r,(3+heel+start)*r,sw*r,(h+overlap)*r,-x0,j?0:-heel,sw,h+overlap);
+  g.restore();
+  x+=(last-prev)*dx;y+=(last-prev)*dy;prev=last
+ }
 }
-function drawFlightRig(g,x,y,size,sheet,cycle,bank=0,direction=1,alpha=1,glide=0,key='',fly=null){
+function drawFlightRig(g,x,y,size,sheet,cycle,bank=0,direction=1,alpha=1,glide=0,key='',fly=null,pose={}){
  if(!sheet||!sheet.width||alpha<=.002||size<1)return;
- // Keep advancing phase during a glide. Smoothly unload the shoulders rather than
- // freezing at a keyframe; pause/slow-motion and 2x therefore use the same motion.
- const a=wingEase((glide-.17)/.65),power=1-a;
- const phase=cycle+.064*Math.sin(2*cycle)-.074*Math.cos(cycle);
- const lift=(.016*Math.cos(phase-.37)+.003*Math.cos(phase*2-.28))*power;
- const roll=(.035+bank*.46)*(.3+.7*power);
- const r=sheet.width/768,k=size/315;
- const angle=bank+.018*Math.sin(phase-.18)*power;
- const sign=direction<0?-1:1,yaw=Math.abs(direction);
- const turn=yaw>=1?0:Math.sqrt(1-yaw*yaw);
- g.save();g.translate(x,y+lift*size);g.rotate(angle*direction);g.scale(k*sign,k);g.translate(-185,-267);
- g.imageSmoothingEnabled=true;
- const detail=size>=53;
- strokeWing(g,sheet,r,-1,phase,power,roll,alpha,detail,yaw,turn);
+ const {sin,cos,sqrt,min,max,abs}=Math,dir=min(1,max(-1,direction)),sign=dir<0?-1:1;
+ const yaw=abs(dir),depth=sqrt(max(0,1-dir*dir))*(pose.away?-1:1);
+ const r=sheet.width/768,k=size/315,detail=size>=44;
+ const power=1-.968*wingEase((glide-.01)/.94);
+ const phase=cycle+.122*sin(cycle)-.043*sin(2*cycle);
+ const lift=(1-(pose.lock||0))*(.020*cos(phase-.51)-.004*cos(2*phase+.17))*power;
+ const pitch=pose.pitch==null?bank*dir+.024*sin(phase-.4)*power*dir:pose.pitch*sign;
+ const roll=pose.roll==null?(.098+.3*bank)*sign:pose.roll;
+ g.save();g.translate(x,y+lift*size);g.scale(k,k);
+ const wing=side=>{
+  g.save();g.rotate(pitch*(1-.79*(pose.brake||0)-.43*(pose.push||0)));
+  strokeWing(g,sheet,r,side,phase,power,roll,alpha,detail,dir,depth,pose);
+  g.restore()
+ };
+ wing(-sign);
  g.globalAlpha=alpha;
- const torso=.34+.66*yaw;
- g.drawImage(sheet,2*r,2*r,356*r,128*r,185*(1-torso),202,356*torso,128);
- strokeWing(g,sheet,r,1,phase,power,roll,alpha,detail,yaw,turn);
+ if(pose.body)pose.body(g);
+ else{
+  g.save();g.rotate(pitch);g.scale(sign,1);
+  const torso=.34+.66*yaw;
+  g.drawImage(sheet,2*r,2*r,356*r,128*r,-183*torso,-65,356*torso,128);
+  g.restore()
+ }
+ wing(sign);
  g.restore()
 }
 
@@ -3142,10 +3167,10 @@ const LoftLife=(()=>{
  // Each perch has a different first cue. Short glances and quiet holds
  // separate longer movements even on a new save, when all four birds arrive together.
  const watch=[
-  ['walk','look','peck','idle','preen','look','walk','peck','look'],
-  ['drink','look','idle','walk','peck','look','preen','idle','look'],
-  ['look','preen','idle','walk','look','peck','idle','walk','look'],
-  ['look','walk','idle','peck','look','preen','walk','idle','look']
+  ['walk','look','peck','idle','settle','look','walk','peck','look'],
+  ['drink','look','idle','walk','peck','look','settle','idle','look'],
+  ['look','settle','idle','walk','look','peck','idle','walk','look'],
+  ['look','walk','idle','peck','look','settle','walk','idle','look']
  ];
  function routine(p,id,slot,n,owner,sick){
   const elapsed=p.t-p.epoch;
@@ -3171,26 +3196,19 @@ const LoftLife=(()=>{
  }
  // Shoulder, throat and jaw move independently. The two outlines converge under
  // the skull, so the crop can settle forward without dragging the face with it.
- function neck(g,sheet,anchor,hx,hy,pitch,bend=0,preen=0,pulse=0){
+ function neck(g,sheet,anchor,hx,hy,pitch,bend=0,_reserved=0,pulse=0){
   const r=sheet.width/768,ca=cos(pitch),sa=sin(pitch);
   const head=(x,y)=>[hx+ca*x-sa*y,hy+sa*x+ca*y];
   const mix=(a,b,f)=>[blend(a[0],b[0],f),blend(a[1],b[1],f)];
   const a=anchor(190,173),b=anchor(368-15*bend,205+44*bend);
   const arch=4*bend*(1-bend),hi=step(bend,.04,.97);
-  let n=mix(head(-49,3),head(-27,-12),hi);
-  let q=mix(head(16,34),head(0,39),hi);
+  const n=mix(head(-49,3),head(-27,-12),hi);
+  const q=mix(head(16,34),head(0,39),hi);
   const top=mix(anchor(261,124),anchor(273,81),hi);
-  let c=mix([hx-64,hy+48],[hx-62,hy-40],hi);
-  let d=mix([hx+9+pulse,hy+65],[hx-54,hy+47+pulse],hi);
+  const c=mix([hx-64,hy+48],[hx-62,hy-40],hi);
+  const d=mix([hx+9+pulse,hy+65],[hx-54,hy+47+pulse],hi);
   c[0]-=9*arch;c[1]-=7*arch;d[0]-=22*arch;d[1]+=18*arch;
-  let low=mix(anchor(374,125),anchor(380,183),hi);
-  if(preen>0){
-   n=mix(n,[hx-15,hy+8],preen);
-   q=mix(q,[hx-24,hy-25],preen);
-   c=mix(c,[hx-18,hy+54],preen);d=mix(d,[hx+4,hy-72],preen);
-   low=mix(low,anchor(365,44),preen);
-   top[0]=blend(top[0],hx+51,preen);top[1]=blend(top[1],hy+73,preen)
-  }
+  const low=mix(anchor(374,125),anchor(380,183),hi);
   g.save();g.beginPath();g.moveTo(a[0],a[1]);
   g.bezierCurveTo(top[0],top[1],c[0],c[1],n[0],n[1]);
   const arc=head(3,0);
@@ -3202,29 +3220,24 @@ const LoftLife=(()=>{
   // Use the breast-to-head axis to orient the feathers and keep their scale
   // stable during the hold phase. No per-frame stretch to a changing bounding box.
   const mid=anchor(291,177),u=hx-mid[0],v=mid[1]-hy;
-  const ang=blend(Math.atan2(u,v)-.17*(1-bend),-.85,preen);
+  const ang=Math.atan2(u,v)-.17*(1-bend);
   const reach=Math.hypot(u,v);
   g.translate(hx,hy);g.rotate(ang);
-  g.drawImage(sheet,4*r,516*r,184*r,184*r,-110+31*preen,-25-47*preen,205+18*preen,Math.max(250,reach+108)+28*preen);
+  g.drawImage(sheet,4*r,516*r,184*r,184*r,-110,-25,205,Math.max(250,reach+108));
   g.restore();
   g.save();
   const rim=g.createLinearGradient(a[0],a[1],n[0],n[1]);
   rim.addColorStop(0,'rgba(255,225,164,0)');rim.addColorStop(.33,'rgba(251,203,127,.86)');
   rim.addColorStop(.77,'rgba(255,232,168,.5)');rim.addColorStop(1,'rgba(253,217,140,0)');
-  g.globalAlpha*=1-.69*bend-.92*preen;
+  g.globalAlpha*=1-.69*bend;
   g.beginPath();g.moveTo(a[0],a[1]);g.bezierCurveTo(top[0],top[1],c[0],c[1],n[0],n[1]);
   g.strokeStyle=rim;g.lineWidth=2.7;g.stroke();g.restore()
  }
- function facePlumage(g,sheet,bend=0,preen=0){
+ function facePlumage(g,sheet,bend=0){
   const r=sheet.width/768;
-  const turn=step(preen,.36,.79);
-  if(turn>0){
-   g.drawImage(sheet,1*r,344*r,144*r,105*r,-82,-29,144,105);
-  }
-  if(turn===1)return;
   const amt=step(bend,.45,.89);
   if(amt>0)g.drawImage(sheet,592*r,516*r,144*r,112*r,-82,-29,144,112);
-  if(amt<1){const a=g.globalAlpha;g.globalAlpha=a*(1-amt)*(1-turn);g.drawImage(sheet,196*r,516*r,144*r,112*r,-82,-29,144,112);g.globalAlpha=a}
+  if(amt<1){const a=g.globalAlpha;g.globalAlpha=a*(1-amt);g.drawImage(sheet,196*r,516*r,144*r,112*r,-82,-29,144,112);g.globalAlpha=a}
  }
  // A short response with continuous velocity at both ends. The previous
  // movement carries through a change of task, including a bowl refill.
@@ -3260,42 +3273,30 @@ const LoftLife=(()=>{
   return {i,t,strike,coast,watch,first,end,x:blend(prev.x,p.x,seek),y:blend(prev.y,p.y,seek),
    lift:50+11*sin(phase+(Math.max(0,i-1)+seek)*2.6)+19*gate(t,.06,.245,.09,.095)}
  }
- // Grip close to the shoulder, slide the bill down the coverts, release.
- function grooming(sec,id){
-  let slide=0,close=0,raise=0,place=0;
-  for(let j=0;j<3;j++){
-   const u=(sec-[.71,1.39,2.39][j])/[.60,.86,.87][j];
-   const weight=gate(u,-.13,1.08,.27,.24);
-   close+=gate(u,.065,.91,.18,.22);raise+=weight;
-   slide+=(step(u,.16,.74)-.36)*weight*(j===1?.74:1);
-   place+=weight*(j===0?0:j===1?-8:11)
-  }
-  return {slide,close,raise,place}
- }
  function draw(g,sheet,x,y,size,face,p,id,slot,n,sick=false,compact=false){
   if(!sheet||!sheet.width||size<1)return {dx:0,action:'idle'};
   const t=p.t,k=size/452,res=sheet.width/768;
   let s=walkers.get(id);
   if(!s){
    const loc=slot===0?-18:slot===n-1?-8:0;
-   s={body:loc,feet:[loc,loc],time:t,head:0,next:id%2,dip:0,comb:0,drink:0,speed:0,settled:loc,task:null,peek:0};
+   s={body:loc,feet:[loc,loc],time:t,head:0,next:id%2,dip:0,drink:0,speed:0,settled:loc,task:null,peek:0};
    walkers.set(id,s)
   }
   const dt=clamp(t-s.time,0,.1);s.time=t;
   const water=p.bowl,owner=water&&water.owner===slot;
   let {act,sec,j}=routine(p,id,slot,n,owner,sick);
   // A care command has its own clock. Rejoin the background sequence at a
-  // fresh cue, never midway through a peck, a walk, or a turn over the wing.
+  // fresh cue, never midway through a peck, a walk, or a wing lift.
   if(j<-1){
    if(j!==s.event||s.feed!==p.food||s.fill!==p.refill){
     s.event=j;s.feed=p.food;s.fill=p.refill;s.care=t;
-    s.interrupted={dip:s.dip,drink:s.drink,comb:s.comb,settle:s.settle||0};
+    s.interrupted={dip:s.dip,drink:s.drink,brace:s.brace||0};
    }
   }else{
    if(s.event!=null){s.resume=j;s.event=null}
    if(s.resume===j){act='look'}else s.resume=null
   }
-  const eating=act==='peck',drinking=act==='drink',groom=act==='preen',walk=act==='walk';
+  const eating=act==='peck',drinking=act==='drink',resting=act==='settle',walk=act==='walk';
   const salt=id*1.7465,clock=t*1.84+salt;
   const spread=compact?.47:1;
   const sameDeck=water&&Math.abs(water.y-y)<size*.14&&(water.x-x)*face>0;
@@ -3316,43 +3317,43 @@ const LoftLife=(()=>{
   if(s.mealTime!==p.food){s.grains=0;s.mealTime=p.food}
   const foot=stride(s,s.settled,t,dt,eating||drinking);
   const dx=s.body,rich=p.meal||p.open;
-  const bite=feeding(sec,id,j),comb=grooming(sec,id);
+  const bite=feeding(sec,id,j);
   let down=eating?bite.first*(1-.305*bite.watch):0;
   let sip=drinking?gate(sec,.29,3.91,.795,.72):0;
-  let groomU=groom?gate(sec,.125,4.01,.821,.765):0;
   let lead=eating?gate(sec,.084,bite.end+.085,.78,.65)*(1-.122*bite.watch):
    drinking?gate(sec,.15,3.99,.792,.69):0;
   if(s.interrupted&&t-s.care<1.19){
    const old=s.interrupted,fade=1-step(t-s.care,0,.655);
-   down=Math.max(down,old.dip*fade);groomU=Math.max(groomU,old.comb*fade);
+   down=Math.max(down,old.dip*fade);
    const stay=drinking&&old.drink>.72;
    sip=Math.max(sip,old.drink*(stay?1:fade));
-   lead=Math.max(lead,old.settle*(stay?1:fade));
+   lead=Math.max(lead,old.brace*(stay?1:fade));
   }
   follow(s,'dip',down,dt,34,2.65);follow(s,'drink',sip,dt,32,2.45);
-  follow(s,'comb',groomU,dt,28,2.47);
-  const norm=Math.max(1,s.dip+s.drink+s.comb);
-  const dip=s.dip/norm,preen=s.comb/norm,dr=s.drink/norm,bend=dip+dr;
+  const norm=Math.max(1,s.dip+s.drink);
+  const dip=s.dip/norm,dr=s.drink/norm,bend=dip+dr;
   const rest=sick?1:0;
   const peck=follow(s,'peck',eating?bite.strike:0,dt,72,14);
   const swallow=dr*(.5+.5*sin(t*14+salt+.64*sin(4.8*t)));
   const gulp=dr*(.5+.5*sin(t*14+salt+.64*sin(4.8*t)-1.32));
-  const nibble=follow(s,'nibble',groom?comb.close:0,dt,44,12);
-  const slide=follow(s,'slide',groom?comb.slide:0,dt,40,10);
-  const puff=follow(s,'puff',groom?comb.raise:0,dt,25,10);
-  const where=follow(s,'where',groom?comb.place:0,dt,35,95);
+  // A single, quiet shoulder lift, then a shorter tuck. The folded primaries
+  // stay close to the tail. Keep the face upright and the feet planted.
+  const u=resting?sec-.45-.12*sin(id*2.34+j):0;
+  const liftWing=gate(u,0,.66,.23,.36)+.32*gate(u,.51,.93,.14,.26);
+  const ruffle=follow(s,'ruffle',liftWing,dt,32,7)*(1-bend);
+  const weight=follow(s,'weight',ruffle,dt,24,6);
   const breath=(sin(clock*1.86)+.38*sin(2.9*clock))*(sick?1.1:1);
-  const settle=follow(s,'settle',lead,dt,23,2.41);
+  const brace=follow(s,'brace',lead,dt,23,2.41);
   const sway=follow(s,'sway',eating?bite.watch:0,dt,29,6);
   const shift=follow(s,'shift',eating||s.dip>.26?clamp(296-grainX+dx,48,122):drinking||s.drink>.26?clamp(315-sipX+dx,49,94):0,dt,22,270);
-  const normal=1-bend-preen;
-  const crouch=settle*52+dr*(1+2*gulp)+5*peck*dip+preen*(14+4*nibble)+17*rest;
+  const normal=1-bend;
+  const crouch=brace*52+dr*(1+2*gulp)+5*peck*dip+4*weight+17*rest;
   const bob=foot.bob+breath*1.8;
-  const lean=.748*settle+.028*peck*dip+dr*(.046+.014*gulp)-.022*preen+.035*slide*preen+foot.speed*.00021+.008*sin(clock)+.055*rest;
-  const pivotX=230-settle*shift+3*settle*gulp-7*preen,pivotY=302+crouch+bob;
+  const lean=.748*brace+.028*peck*dip+dr*(.046+.014*gulp)+.012*weight+foot.speed*.00021+.008*sin(clock)+.055*rest;
+  const pivotX=230-brace*shift+3*brace*gulp,pivotY=302+crouch+bob;
   const ca=cos(lean),sa=sin(lean);
   const anchor=(a,b)=>[pivotX+(a-230)*ca-(b-302)*sa,pivotY+(a-230)*sa+(b-302)*ca];
-  const glance=act==='look'?gate(sec,.09,3.96,.41,.45):0;
+  const glance=resting ? .72*gate(u,1.12,3.12,.35,.44) : act==='look'?gate(sec,.09,3.96,.41,.45):0;
   const look=follow(s,'peek',glance,dt,17,5);
   const gaze=gate(pos(t+.52*id,3.91),.53,1.81,.18,.23)-.62*gate(pos(t+.52*id,3.91),2.34,3.57,.24,.16);
   const attention=gaze*(look+.37);
@@ -3368,18 +3369,14 @@ const LoftLife=(()=>{
   const endX=190+grainX+peckX-dx,endY=443+peckY;
   const waterX=190+sipX-dx,waterY=444-.171*bw;
   // Aim the beak at the actual waterline. The throat pumps but the tip stays put.
-  const arc=4*bend*(1-bend),turn=4*preen*(1-preen);
+  const arc=4*bend*(1-bend);
   const snackX=endX-61*cos(dipAngle)+34*sin(dipAngle)+2*(1-peck);
   const drinkX=waterX-61*cos(wetAngle)+34*sin(wetAngle);
   const snackY=endY-61*sin(dipAngle)-34*cos(dipAngle)-lift*(1-peck);
   const drinkY=waterY-61*sin(wetAngle)-34*cos(wetAngle)+1.44*gulp;
-  const combX=245-35*slide-10*nibble+where,combY=82+41*nibble+19*slide;
-  const headX=(316+bobHead)*normal+arc*(30-9*dr)+
-   snackX*dip+drinkX*dr+combX*preen+8*turn;
-  const headY=idleY*normal+snackY*dip+drinkY*dr+
-   (combY+bob*.52)*preen-10*turn-8*arc;
-  const pitch=idlePitch*normal+dipAngle*dip+wetAngle*dr+
-    (1.353+.235*slide+.147*nibble)*preen;
+  const headX=(316+bobHead)*normal+arc*(30-9*dr)+snackX*dip+drinkX*dr;
+  const headY=idleY*normal+snackY*dip+drinkY*dr-8*arc;
+  const pitch=idlePitch*normal+dipAngle*dip+wetAngle*dr;
   const cut=(ux,uy,uw,uh,dx,dy,dw,dh)=>g.drawImage(sheet,ux*res,uy*res,uw*res,uh*res,dx,dy,dw,dh);
   if(owner){
    water.side=face;
@@ -3399,7 +3396,7 @@ const LoftLife=(()=>{
   }
   g.save();g.translate(x,y);g.scale(k*face,k);g.translate(-190,-444);
   ellipse(g,207+dx,438,149,24,'rgba(52,20,10,.15)');
-  ellipse(g,230+dx+20*settle,437,99+38*settle,14+6*settle,'rgba(56,20,5,.18)');
+  ellipse(g,230+dx+20*brace,437,99+38*brace,14+6*brace,'rgba(56,20,5,.18)');
   for(let f=0;f<2;f++)ellipse(g,(f?235:284)+s.feet[f],f?439:429,48,6,'rgba(49,20,4,'+(.20*(1-foot.up[f]/23))+')');
   if(eating&&dip>.92&&bite.t>.036)s.grains|=1<<bite.i;
   if(!sick)grains(g,p,id,slot,190+grainX,444,s.grains||0,rich);
@@ -3409,19 +3406,17 @@ const LoftLife=(()=>{
   leg(g,cut,true,front[0],front[1],223+s.feet[1]-dx,foot.up[1]);
   const body=()=>{g.translate(pivotX,pivotY);g.rotate(lean);g.translate(-230,-302)};
   g.save();body();cut(1,1,380,338,0,98,380,338);g.restore();
-  neck(g,sheet,anchor,headX,headY,pitch,bend,preen,9*gulp+1.3*breath+dip*bite.coast*3);
+  neck(g,sheet,anchor,headX,headY,pitch,bend,0,9*gulp+1.3*breath+dip*bite.coast*3);
   g.save();body();g.globalAlpha*=1-.052*step(bend,.28,.9);cut(354,516,223,149,157,118,223,149);g.restore();
-  const wing=()=>{
-   g.save();body();g.translate(256,202);
-   g.rotate(preen*(.025+.045*puff)-.018*peck*dip+.008*breath);
-   g.translate(-256,-202-preen*(6+6*puff));cut(388,2,335,248,0,129,335,248);g.restore()
-  };
-  wing();
+  g.save();body();g.translate(256,202);
+  g.rotate(-.029*ruffle-.018*peck*dip+.008*breath);
+  g.translate(-256,-202-10*ruffle);
+  cut(388,2,335,248,0,129,335,248);g.restore();
   g.save();g.translate(headX,headY);g.rotate(pitch);
-  facePlumage(g,sheet,bend,preen);
+  facePlumage(g,sheet,bend);
   const blink=pos(t*.93+salt,4.75);
   const lid=Math.max(blink<.126?sin(pi*blink/.126):0,sick&&pos(t+id,6)<1.4?.94:0,
-   step(nibble,.36,.8)*preen,peck*dip*.22);
+   gate(u,.28,.415,.064,.071),peck*dip*.22);
   if(lid>.02){
    g.save();g.beginPath();g.arc(-1,0,10.3,0,2*pi);g.clip();
    cut(243,537,16,18,-12,-12,22,23*lid);
@@ -3430,9 +3425,6 @@ const LoftLife=(()=>{
   if(drinking&&sec>3.392&&sec<3.51)ellipse(g,61,36,2.5,3.7,'#d3f7ff');
   if(eating&&dip>.84&&bite.t>.036&&bite.t<.23)kernel(g,60-bite.coast*6,34-bite.coast*3,id+bite.i,.5);
   g.restore();
-  if(preen>.56){
-   g.save();g.globalAlpha*=step(preen,.56,.87)*step(nibble,.02,.8);wing();g.restore()
-  }
   g.restore();
   if(owner&&s.bead){
    const age=t-s.bead.t;
@@ -3440,8 +3432,9 @@ const LoftLife=(()=>{
    ellipse(g,ax,water.y-.171*water.w-k*(s.bead.height-age*age*1700),.0067*size,.010*size,'#b8e2e9')
   }
   if(owner)bowl(g,water,p,-1);
-  const action=walk&&s.move?'walk':preen>.17?'preen':dr>.2?'drink':dip>.23?'peck':s.move?'walk':act==='look'?'look':'idle';
-  return {dx:dx*k*face,action,drop:(bend*.095+preen*.042)*size}
+  const action=walk&&s.move?'walk':dr>.2?'drink':dip>.23?'peck':s.move?'walk':
+   resting&&u>0&&u<1?'settle':act==='look'||resting&&look>.2?'look':'idle';
+  return {dx:dx*k*face,action,drop:bend*.095*size}
  }
  return {phase,draw,neck,face:facePlumage};
 })();
@@ -3652,103 +3645,197 @@ const TrapFlight=(()=>{
   oval(g,x+size*.048,y,size*.26,size*.04,'rgba(37,16,5,.31)',.06);
   g.restore()
  }
- // Each planted foot holds a world coordinate for half a stride while the
- // other clears the wood. The head catches up after the body.
- function walk(g,sheet,x,y,size,face,traveled,t,bend,primary,alpha,impact,open){
-  if(!ready(sheet)||alpha<.002)return;
-  const k=sheet.width/768;
-  const cut=(u,v,a,b,dx,dy,dw,dh)=>g.drawImage(sheet,u*k,v*k,a*k,b*k,dx,dy,dw,dh);
-  const z=traveled/25.5,step=z-Math.floor(z),bob=abs(sin(turn*z));
-  const squat=32*bend+42*impact;
-  g.save();g.translate(x,y);g.scale(face*size/452,size/452);g.translate(-226,-444);
-  g.globalAlpha=alpha;
-  for(let n=0;n<2;n++){
-   const u=(step+n*.5)%1,px=244-26*n+230*(u<.5?.25-u:smooth(.5,1,u)-u+.25);
-   const up=u<.5?0:26*sin(turn*(u-.5));
-   const ax=255-28*n,ay=317+squat,angle=Math.atan2(ax-px,440-up-ay);
-   g.save();g.translate(ax,ay);g.rotate(angle);
-   cut(n?645:522,260,n?122:120,139,-44,-13,n?122:120,Math.hypot(ax-px,440-up-ay)+12);g.restore()
-  }
-  const pitch=.065+.182*bend+.024*impact+.019*sin(z*turn);
-  g.translate(228,297+squat-bob*5);g.rotate(pitch);g.translate(-228,-297);
-  cut(1,1,380,338,0,98,380,338);
-  const hx=322+17*sin(z*turn+.54)+6*sin(t*5)+25*bend,hy=32+31*bend;
-  const nod=-pitch*.68+.09*sin(z*turn);
-  LoftLife.neck(g,sheet,(x,y)=>[x,y],hx,hy,nod);
-  cut(354,516,223,149,157,118,223,149);
-  if(open<.65)cut(388,2,335,248,0,130+4*bend,335,248);
-  if(open>.015&&ready(primary)){
-   // The wrist unfurls from the coverts before the toes release, then folds
-   // from the high brake stroke as the weight transfers back to both feet.
-   const factor=primary.width/768;
-   const theta=mix(-.1,1.39,open);
-   const sweep=-cos(theta)*(1-.17*open),lift=-sin(theta);
-   g.save();g.translate(270,207);g.rotate(-pitch-.37*open);
-   g.transform(1.03,.34*(1-open),sweep*1.29,lift*1.29,0,0);
-   g.drawImage(primary,364*factor,3*factor,170*factor,264*factor,-133,-18,170,264);g.restore()
-  }
-  g.save();g.translate(hx,hy);g.rotate(nod);
-  LoftLife.face(g,sheet);g.restore();g.restore()
+ // All distances on the landing board refer to the feet, not to a sprite's
+ // bounding box. The articulated bird continues through the contact frame.
+ const spanRatio=1.24, centreY=222/(452*spanRatio);
+ function landingPose(elapsed,back){
+  // Positive flight time points away from the board on both sides of contact.
+  const u=back?-elapsed:elapsed;
+  const air=smooth(0,back?.56:.48,u);
+  const wrist=back?smooth(.013,.269,elapsed):1-smooth(-.281,-.105,elapsed);
+  const fold=back?smooth(.065,.378,elapsed):1-smooth(-.202,-.016,elapsed);
+  const settle=back?sin(PI*smooth(-.013,.218,elapsed)):sin(PI*smooth(-.31,-.025,elapsed));
+  const stretch=back?0:smooth(-.13,.006,elapsed)*(1-smooth(.01,.156,elapsed));
+  const brace=back?1-smooth(.035,.353,elapsed):smooth(-.35,-.087,elapsed);
+  const fan=back?smooth(-.506,-.111,elapsed)*(1-smooth(.02,.292,elapsed)):
+      .48*smooth(-.196,.028,elapsed)*(1-smooth(.035,.375,elapsed));
+  const legs=back?smooth(.035,.302,u):smooth(.018,.242,u);
+  return {air,wrist,fold,settle,stretch,brace,fan,legs}
  }
- // For the end of a bank the head and tail overlap in projection. Build a
- // foreshortened front or rear view, with both wings visible across the sky.
- function bankView(g,wing,yard,x,y,size,cycle,face,front,glide,tilt,alpha){
-  const r=wing.width/768,pow=1-glide*.83;
-  const sweep=cos(cycle)*pow,lift=cos(cycle-.16)*pow;
-  const roll=tilt*(front?1:-1);
-  g.save();g.globalAlpha=alpha;g.translate(x,y);g.rotate(roll);g.scale(size/320,size/320);
-  for(const side of [-1,1]){
-   g.save();g.scale(side,1);g.translate(31,-9);
-   const bend=.12+max(0,-sin(cycle))*.39;
-   const s=Math.cos(1.16*sweep),dy=-Math.sin(1.16*lift);
-   const top=lift>0,sx=top?364:540,sw=top?170:188;
-   g.transform(.14*dy,.32+abs(sweep)*.26,s*(1-bend*.53),dy*.85,0,0);
-   g.drawImage(wing,sx*r,3*r,sw*r,(top?264:286)*r,-sw*.62,-17,sw,top?264:286);
+ function stepLeg(g,cut,n,hip,ankle,angle){
+  const near=!!n,x=near?645:522,w=near?122:120,joint=near?52:41;
+  const by=near?407:397,band=near?33:26;
+  let [hx,hy]=hip;
+  const [ax,ay]=ankle;
+  const d=Math.hypot(ax-hx,ay-hy);
+  const shank=min(band,d*.73);
+  g.save();g.translate(hx,hy);g.rotate(Math.atan2(hx-ax,ay-hy));
+  cut(x,260,w,by-306-band+3,-joint,-13,w,max(3,d-shank+17));
+  cut(x,260+by-306-band,w,band+5,-joint,d-shank,w,shank+5);
+  g.restore();
+  // The toes stay parallel to the planks until they push off.
+  g.save();g.translate(ax,ay);g.rotate(angle);
+  cut(x,260+by-308,w,454-by,-joint,-2,w,454-by);g.restore()
+ }
+ function perched(g,sheet,wing,pose,sign,t,stride,back,elapsed){
+  const f=sheet.width/768;
+  const cut=(u,v,a,b,x,y,w,h)=>g.drawImage(sheet,u*f,v*f,a*f,b*f,x,y,w,h);
+  const {air,settle,stretch,brace,fan,legs,fold}=pose;
+  const walk=back?smooth(.16,.36,elapsed):1-smooth(-.37,-.17,elapsed);
+  const z=stride,step=z-Math.floor(z);
+  const bob=sin(2*turn*z-.65)*walk;
+  const pitch=mix(.066+.014*bob+(back?.103:.32)*brace+.117*settle,back?.747:.41,air);
+  const squat=(back?50:46)*settle-24*stretch+3.6*bob+7*brace;
+  const x0=226+(back?11:9)*settle+stretch*11,y0=222+squat;
+  const ca=cos(pitch),sa=sin(pitch);
+  const joint=(x,y)=>[x0+(x-226)*ca-(y-222)*sa,y0+(x-226)*sa+(y-222)*ca];
+  g.save();g.scale(sign*315/(452*spanRatio),315/(452*spanRatio));g.translate(-226,-222);
+  for(let n=0;n<2;n++){
+   const w=(step+n*.5)%1;
+   const planted=w<=.5;
+   const ax=244-26*n+284*(planted?.25-w:smooth(.5,1,w)-w+.25);
+   const up=(planted?0:29*sin(turn*(w-.5)))*walk;
+   const fall=back?(1-n)*21*(1-smooth(-.019,.055,elapsed)):0;
+   const hip=joint(260-35*n,302);
+   const ahead=back?289-69*n:248-41*n;
+   const heelX=mix(mix(ahead,ax,walk),back?158+31*n:107+45*n,legs);
+   const heelY=mix((n?407:399)-up-fall,back?298:320,legs);
+   if(legs<.99){
+    g.save();g.globalAlpha*=1-smooth(.49,.99,legs);
+    stepLeg(g,cut,n,hip,[heelX,heelY],up*.006+(back?-.24:.85)*legs);g.restore()
+   }
+  }
+  g.save();g.translate(x0,y0);g.rotate(pitch);g.translate(-226,-222);
+  // Rectrices fan from a common root. Their tips drag slightly behind the body.
+  if(fan>.01){
+   g.save();g.translate(119,332);
+   for(let j=-3;j<=3;j++){
+    g.save();g.rotate((.157*j+.047)*fan);g.globalAlpha*=smooth(0,.42,fan);
+    cut(1,207,138,129,-121,-28,136,122);g.restore()
+   }
    g.restore()
   }
-  // Chest, shoulder coverts and mantle are taken from the bird's own plumage.
-  const a=yard.width/768;
-  g.save();g.translate(-face*48,front?-10:29);g.rotate(PI/2+face*.54);
-  g.drawImage(wing,26*r,63*r,111*r,42*r,-43,-31,86,62);g.restore();
-  g.save();g.rotate(-.14*face);
-  oval(g,0,5,49,62,'#637184');g.clip();
-  g.drawImage(yard,66*a,53*a,197*a,196*a,-58,-61,116,138);g.restore();
-  g.save();g.translate(face*59,front?-26:-48);g.rotate(-.26*face);
-  g.drawImage(yard,149*a,352*a,120*a,120*a,-37,-36,74,79);
-  if(front){
-   for(const d of [-1,1]){
-    oval(g,23*d,-9,4.1,4.5,'#feb456');oval(g,23*d,-9,2.5,2.9,'#242220')
+  cut(1,1,380,338,0,98,380,338);
+  const hold=z*2-Math.floor(z*2),nod=walk*(smooth(.38,.82,hold)-hold)*78;
+  const hx=317+nod+(back?1:18)*brace+5*sin(t*4)*walk+25*air;
+  const hy=35+12*brace+12*settle-5*bob+30*air;
+  const skull=-pitch*.93-.025*brace-.023*bob;
+  LoftLife.neck(g,sheet,(a,b)=>[a,b],hx,hy,skull);
+  cut(354,516,223,149,157,118,223,149);
+  // When the arm lifts it reveals the unbarred flank underneath.
+  if(fold<.85){
+   const k=wing.width/768;
+   g.save();g.globalAlpha*=1-smooth(.15,.85,fold);g.translate(182,253);g.rotate(-.552);
+   for(let j=0;j<3;j++){
+    g.save();g.globalAlpha*=.33+j*.247;
+    g.beginPath();g.ellipse(0,0,151-14*j,83-6*j,0,0,turn);g.clip();
+    g.drawImage(wing,144*k,45*k,115*k,64*k,-176,-83,350,175);g.restore()
    }
-   polygon(g,[-11,5,0,25,11,5],'#332e34');oval(g,0,5,9,5.5,'#f1e4df')
+   g.restore()
   }
+  // The visible tips slide over the coverts as the wrist tucks in.
+  if(fold>.018){
+   g.save();g.globalAlpha*=smooth(.012,.73,fold);
+   g.translate(270,192);g.rotate(.31*(1-fold));g.translate(-270,-192);
+   cut(388,2,335,248,0,129,335,248);g.restore()
+  }
+  g.save();g.translate(hx,hy);g.rotate(skull);LoftLife.face(g,sheet);g.restore();
   g.restore();g.restore()
  }
- function air(g,o,b,x,y,size,cy,bank,dir,glide,alpha,toward,tilt,feet,fan){
-  const wing=o.wing(b.art),yard=o.yard(b.art);
-  if(!ready(wing)||alpha<=.001)return;
-  const headOn=ready(yard)?1-smooth(.38,.535,abs(dir)):0;
-  if(fan>.01||feet>.01){
-   g.save();g.translate(x,y);g.rotate(bank*dir);g.scale((dir<0?-1:1)*size/315,size/315);
-   if(fan>.01){
-    const r=wing.width/768;
-    for(let i=-3;i<=3;i++){
-     g.save();g.globalAlpha=alpha*fan;g.translate(-44,9);g.rotate(i*fan*.134-.11*fan);
-     g.drawImage(wing,30*r,77*r,110*r,27*r,-132,-10,139,24);g.restore()
-    }
+ function nearBoard(g,o,bird,x,y,size,t,elapsed,back,cycle,alpha,stride=0,glide=0,bank=0,tilt=0){
+  const sign=back?1:-1,wing=o.wing(bird.art),yard=o.yard(bird.art);
+  if(!ready(wing)||!ready(yard)||alpha<.002)return;
+  const a=landingPose(elapsed,back),u=back?-elapsed:elapsed;
+  const strike=back?smooth(.21,.48,u):smooth(.13,.435,u);
+  // The flight phase is unbounded. Match the last stroke at contact without
+  // interpolating across the hundreds of radians in a full circuit.
+  const armPhase=back?(u>0?cycle-.47*(1-smooth(0,.26,u)):-.47-.37*smooth(0,.088,elapsed)):
+    (u>0?cycle-.36*(1-smooth(0,.21,u)):-.36-.50*a.fold);
+  const k=315/(452*spanRatio);
+  const pitch=bank*strike,arm=(back?-.24:.08)*(1-strike)+pitch;
+  const shoulder=back?38:54;
+  const view={brake:back?1-smooth(.19,.55,u):0,push:back?0:1-smooth(.13,.59,u),
+   fold:a.fold,wrist:a.wrist,lock:1-strike,pitch:arm,roll:mix(sign*(.088+.034*cos(2*t)),tilt,strike),
+   rootX:sign*mix(shoulder*k,52,strike),rootY:mix((-32+41*a.settle-23*a.stretch)*k,-21,strike)};
+  const skin=smooth(.306,.465,u);
+  if(skin<1)view.body=ctx=>{
+   const opacity=ctx.globalAlpha;
+   if(skin>0){
+    const f=wing.width/768;
+    ctx.save();ctx.globalAlpha=opacity*smooth(0,.76,skin);
+    ctx.rotate(pitch*sign);ctx.scale(sign,1);
+    ctx.drawImage(wing,2*f,2*f,356*f,128*f,-183,-65,356,128);
+    ctx.restore()
    }
-   if(feet>.01&&ready(yard)){
-    const r=yard.width/768;g.globalAlpha=alpha*smooth(.05,.35,feet);
-    for(let i=0;i<2;i++){
-     g.save();g.translate(-17+i*23,16+i*6);g.rotate((1-feet)*1.6-.33*feet+.17*i);
-     g.drawImage(yard,(i?645:522)*r,260*r,119*r,139*r,-24,-22,64,46+feet*74);g.restore()
+   ctx.globalAlpha=opacity*(1-smooth(.26,1,skin));
+   perched(ctx,yard,wing,a,sign,t,stride,back,elapsed);ctx.globalAlpha=opacity
+  };
+  o.paint(g,x,y,size,wing,armPhase,bank,sign,alpha,glide,bird.id,null,view)
+ }
+ // One pair of projected wings through the entire bank. When facing the
+ // camera the breast hides the tail; going away the broad tail hides the feet.
+ function around(g,wing,yard,dir,toward,roll){
+  const f=yard.width/768,r=wing.width/768,side=abs(dir),sign=dir<0?-1:1;
+  const turn=1-smooth(.19,.75,side),lean=roll*turn*(toward?-.72:.72);
+  g.save();g.rotate(lean);
+  // Keep the bird opaque as it turns. Shorten the visible tail, then let
+  // the breast occlude it on the inbound pass.
+  const length=.34+.66*side,opacity=g.globalAlpha;
+  function tail(){
+   g.save();g.translate(-38*dir,2);g.rotate(-1.49-.9*dir);
+   g.drawImage(wing,27*r,80*r,80*r,24*r,-74,-30,90,60);g.restore()
+  }
+  function head(){
+   g.save();g.translate(133*dir,-31-10*side);
+   g.save();g.beginPath();g.ellipse(0,7,31,40,0,0,turnAngle);g.clip();
+   g.drawImage(yard,148*f,354*f,118*f,117*f,-41,-20,82,79);
+   g.drawImage(wing,265*r,31*r,28*r,31*r,-41,-40,78,57);g.restore();
+   if(toward){
+    for(const k of [-1,1])if(k*dir>-.145){
+     oval(g,k*22+20*dir,-9,4.3,4.7,'#f59937');oval(g,k*22+20*dir,-9,2.6,3,'#211914')
     }
+    const beak=38*dir;
+    polygon(g,[beak-9,2,beak+dir*43,21-15*side,beak+9,2],'#2c3036');oval(g,beak,1,8,5,'#ded7d2')
    }
    g.restore()
   }
-  if(headOn<.999)o.paint(g,x,y,size,wing,cy,bank,dir,alpha*(1-headOn),glide,b.id);
-  if(headOn>.001)bankView(g,wing,yard,x,y,size,cy,dir,toward,glide,tilt,headOn*alpha)
+  const turnAngle=PI*2;
+  if(turn>.001){
+   g.save();g.globalAlpha=opacity*turn;
+   if(toward)tail();else head();g.restore()
+  }
+  if(turn<1){
+   g.save();g.scale(sign,1);
+   g.beginPath();g.rect((-183+turn*126)*length,-82,(356-turn*191)*length,160);g.clip();
+   g.drawImage(wing,2*r,2*r,356*r,128*r,-183*length,-65,356*length,128);g.restore()
+  }
+  if(turn>.001){
+   g.save();g.globalAlpha=opacity*turn;
+   g.save();g.beginPath();g.ellipse(6*dir,7,46+36*side,47,0,0,turnAngle);g.clip();
+   g.drawImage(wing,117*r,33*r,142*r,86*r,-84,-55,168,111);g.restore();
+   if(toward)head();else tail();
+   g.restore()
+  }
+  g.restore()
  }
- const omega=turn/5.65;
+ function air(g,o,b,x,y,size,cy,bank,dir,glide,alpha,toward,tilt,elapsed,back,t){
+  const wing=o.wing(b.art),yard=o.yard(b.art);
+  if(!ready(wing)||alpha<=.001)return;
+  const u=back?-elapsed:elapsed;
+  if(u>=0&&u<.68&&ready(yard)){
+   nearBoard(g,o,b,x,y,size,t,elapsed,back,cy,alpha,0,glide,bank,tilt);return
+  }
+  const scene={roll:tilt,away:!toward};
+  if(abs(dir)<.75&&ready(yard))scene.body=ctx=>around(ctx,wing,yard,dir,toward,tilt);
+  o.paint(g,x,y,size,wing,cy,bank,dir,alpha,glide,b.id,null,scene)
+ }
+ function deckBird(g,o,r,cam,loc,t,back,alpha,scale=1){
+  const elapsed=t-(back?r.hit:r.lift);
+  const size=loc.size*cam.scale*spanRatio;
+  const x=cam.px(loc.x),y=cam.py(loc.y);
+  footing(g,x,y,size/spanRatio,0);
+  nearBoard(g,o,r.b,x,y-size*centreY,size,t,elapsed,back,0,alpha,loc.distance/(scale*(r.n>8?23.5:r.n>4?27:30.3)));
+ }
  function route(i,n,b){
   const many=clamp((n-4)/16),offset=i/max(1,n-1);
   // A larger loft needs a longer queue. Release the first birds earlier and
@@ -3762,43 +3849,54 @@ const TrapFlight=(()=>{
    lift:1.03+delay-.155*many,join:3.88+lag,
    depart:15.36+lag-extra*(1-offset),
    hit:16.94+trail-extra,
-   gone:16.94+trail-extra+(n>8?.84:.99)}
+   gone:16.94+trail-extra+(n>8?.89:1.09)}
  }
+ // The flock banks into the turn before changing heading. The birds
+ // behind the leader follow its line with a small delay; a headwind
+ // changes speed around the circuit, not just the position of a sprite.
  function orbit(r,w,h,t,o){
   const {i,n,many,seed,join}=r,wx=o.weather;
-  const a=(t-join)*omega*(11.48/(r.depart-join));
-  const v=a+.05*sin(a*2)+.025*sin(.95*t+seed);
-  const pulse=o.pulse>0&&t>=o.pulse?(t-o.pulse):9;
-  const react=sin(clamp((pulse-i*.052)/1.08)*PI);
+  const u=(t-join)/(r.depart-join);
+  const a=-.193+u*(turn*2+.43);
   const gust=clamp(((wx.windKm||8)-5)/27);
-  const depth=.5-.5*sin(v),gyration=cos(v);
-  const cross=sin(v);
-  const spread=.327+.025*sin(3.18*seed)+.033*many*cos(i*12.15);
-  const xd=.484-.006*react-spread*gyration+.021*sin(i*7.7)+.011*sin(t*1.61+seed)+.01*gust*cos(t*3.7);
-  // Lanes are at different heights. The last bird cuts the corner a little tighter.
-  const lane=sin(2.38*i+.24)*(.047+many*.058);
-  const yd=.337+many*.048+lane-.144*cross+.019*cos(1.49*t+seed)+.017*sin(2*v+i*.21)
-    +.024*react+.008*gust*sin(t*5+.3*i)+.013*sin(seed);
-  const width=min(w,h*1.08)*(.068+.135*depth**1.3)*(1-.31*many)*(.98+.034*cos(i*3));
-  const yaw=cross/sqrt(cross*cross+.158*gyration*gyration);
-  const bank=(-.108*gyration+.045*sin(t*2+seed)+.028*gust*sin(t*4.1))*(yaw<0?-1:1);
-  const turnBank=(.51*gyration+.08*cos(t*2.1))*(1-.28*react);
-  const glide=(.87-.22*gust)*smooth(.34,.95,cos(1.92*t+seed*.94))*(1-.85*react);
-  return {x:xd*w,y:yd*h,size:width,yaw,bank,turnBank,depth,glide,toward:gyration<0}
+  const pulse=o.pulse>0&&t>=o.pulse?t-o.pulse:9;
+  const react=sin(clamp((pulse-i*.052)/1.08)*PI);
+  const beat=sin(a+.64);
+  const drift=.043*sin(.96*t+seed)+.05*sin(2*a-.14*i)+.052*gust*beat;
+  const v=a+drift,across=sin(v),curve=cos(v);
+  const depth=.5-.5*across;
+  const spread=.311+.024*sin(3.18*seed)+.028*many*cos(i*12.15);
+  const lag=cos(v+.193),wind=.004*gust*sin(3*t+i);
+  const xd=.477-spread*curve+.019*sin(i*7.7)+.014*sin(t*1.68+seed)+.014*gust*beat;
+  const lane=sin(2.38*i+.24)*(.043+many*.054);
+  const yd=.345+many*.04+lane-.145*across+.016*cos(1.49*t+seed)+.026*sin(2*v+i*.21)
+    +.027*react+wind+.017*sin(seed)-.023*sin(1.37*v+.12*i);
+  const width=min(w,h*1.13)*(.073+.146*depth**1.29)*(1-.30*many)*(.97+.041*cos(i*3));
+  const yaw=across/sqrt(across*across+.218*curve*curve);
+  const bank=(-.168*curve+.045*sin(t*2+seed)+.022*gust*sin(t*4.1))*yaw;
+  const turnBank=(.49+.135*abs(lag)+.08*cos(t*1.51+seed))*(1-.28*react);
+  const coast=.5+.5*cos(1.93*t+seed*.94+.26*sin(t));
+  const glide=(.91-.28*gust)*smooth(.51,.946,coast)*(.58+.42*abs(lag))*(1-.85*react);
+  return {x:xd*w,y:yd*h,size:width,yaw,bank,turnBank,depth,glide,toward:curve<0}
  }
  // Feet actually travel from the dark opening across the angled lip and back.
  function onBoard(r,sc,t,back){
   const edge=sc.edge+r.edge,from=sc.door;
-  const q=back?clamp((t-r.hit-.145)/(r.gone-r.hit-.145)):clamp((t-r.lift+1.01)/.88);
-  const p=mix(q,smooth(0,1,q),.46);
+  const wait=r.n>7?.245:.299;
+  const q=back?clamp((t-r.hit-wait)/(r.gone-r.hit-wait)):clamp((t-r.lift+1.034)/.809);
+  const walk=f=>mix(f,smooth(0,1,f),.49);
+  let p=back?walk(q):smooth(0,1,q);
+  // Cross the antenna when the electronic clock registers this ring.
+  if(back&&r.scan){
+   const at=(r.scan-r.hit-wait)/(r.gone-r.hit-wait);
+   const shift=((sc.mat||737)-edge)/(from-edge)-walk(at);
+   p+=shift*(q<at?smooth(0,at,q):1-smooth(at,1,q))
+  }
   const prog=back?p:1-p;
-  const distance=(from-edge),x=mix(edge,from,prog);
+  const distance=from-edge,x=mix(edge,from,prog);
   const y=mix(sc.deck+sc.slope*r.edge,sc.floor,prog)+r.lane*1.26-3*sin(PI*prog);
   const size=(r.n>8?37:r.n>4?43:48.3)*(1-.31*prog);
-  const crouch=back?smooth(r.hit-.015,r.hit+.38,t):1-smooth(r.lift-.28,r.lift+.12,t);
-  const bend=back?1-crouch:smooth(r.lift-.29,r.lift-.055,t);
-  const impact=back?sin(PI*clamp((t-r.hit)/.23)):0;
-  return {x,y,foot:y,size,p,prog,distance:p*distance,bend,impact}
+  return {x,y,foot:y,size,p,prog,distance:p*distance}
  }
  function inFlight(r,sc,t,cam,o){
   const {w,h}=cam;
@@ -3806,27 +3904,30 @@ const TrapFlight=(()=>{
   const back=t>=r.depart,d=back?r.hit-r.depart:r.join-r.lift;
   const u=clamp((t-(back?r.depart:r.lift))/d);
   const time=back?r.hit:r.lift;
-  const base=camera(w,h,time,sc),q=orbit(r,w,h,back?r.depart:r.join,o);
+  const base=camera(w,h,time,sc),when=back?r.depart:r.join;
+  const q=orbit(r,w,h,when,o),next=orbit(r,w,h,when+.012,o);
   const ground=onBoard(r,sc,time,back);
-  const sz=ground.size*base.scale*1.21;
-  const x=base.px(ground.x)+(back?-1:1)*sz*.045,y=base.py(ground.y)-sz*.386;
+  const sz=ground.size*base.scale*spanRatio;
+  const x=base.px(ground.x),y=base.py(ground.y)-sz*centreY;
   const far=min(h,w*1.22);
+  const vx=clamp((next.x-q.x)/.012,-.38*w,.38*w),vy=clamp((next.y-q.y)/.012,-.186*h,.186*h);
   if(!back){
-   const reach=min(x-.088*w,max(sz*.91,w*.23));
-   const dir=mix(-1,q.yaw,smooth(.71,1,u));
-   return {x:cubic(x,x-reach,q.x+.046*w,q.x,u),
-    y:cubic(y,y-.185*far,q.y+.149*h,q.y,u)-sin(PI*u)*far*.038,
-    size:mix(sz,q.size,smooth(.02,1,u))*(1+.108*sin(PI*u)),
-    bank:mix(-.45,q.bank,smooth(0,.98,u))-.05*sin(PI*u),
-    yaw:dir,toward:false,turnBank:mix(-.12,q.turnBank,u),glide:.269*smooth(.54,.91,u),
-    depth:mix(1,q.depth,u),feet:1-smooth(.016,.26,u),fan:.28*(1-u)}
+   const l=smooth(.28,1,u),s=u+.363*u*(1-u)**3;
+   const xx=cubic(x,x-min(.331*w,sz*1.88),q.x-vx*d/3,q.x,s)-sz*.125*sin(PI*smooth(0,.245,u));
+   const yy=cubic(y,y-.31*far,q.y-vy*d/3,q.y,s)-sz*.234*sin(PI*smooth(-.021,.218,u))*(1-Math.exp(-u*39));
+   return {x:xx,y:yy,
+    size:mix(sz,q.size,smooth(.041,1,u))*(1+.05*sin(PI*u)**2),
+    bank:mix(-.318,q.bank,smooth(.03,1,u))-.042*sin(PI*u),
+    yaw:mix(-1,q.yaw,l),toward:false,turnBank:mix(-.095,q.turnBank,l),glide:q.glide*smooth(.57,1,u),
+    depth:mix(1,q.depth,l)}
   }
-  const flare=smooth(.69,.984,u),pull=smooth(.31,.87,u);
-  return {x:cubic(q.x,q.x+.081*w,x-.141*w,x,u),
-   y:cubic(q.y,q.y-.064*h,y-.067*far,y,u)+.041*far*sin(u*PI)**2,
-   size:mix(q.size,sz,smooth(0,1,u))*(1+.12*sin(PI*u)),yaw:mix(q.yaw,1,smooth(0,.38,u)),
-   bank:mix(q.bank,.232,smooth(.01,.45,u))-.739*flare,glide:.89*smooth(.04,.38,u)*(1-smooth(.52,.8,u)),
-   depth:q.depth+(1-q.depth)*pull,turnBank:q.turnBank*(1-pull),toward:false,feet:smooth(.667,.954,u),fan:flare}
+  const flare=smooth(.637,.976,u),pull=smooth(.24,.83,u);
+  const s=u+(.31*u*u+.15*u**6)*(1-u);
+  return {x:cubic(q.x,q.x+vx*d/3,x-.151*w,x,s)-sz*.177*sin(PI*smooth(.766,1,u)),
+   y:cubic(q.y,q.y+vy*d/3,y-.132*far,y,s)+.054*far*sin(u*PI)**2-sz*.149*sin(PI*clamp((1-u)/.309)),
+   size:mix(q.size,sz,smooth(0,1,u))*(1+.04*sin(PI*u)**2),yaw:mix(q.yaw,1,smooth(0,.42,u)),
+   bank:mix(q.bank,.234,smooth(.01,.45,u))-.689*flare,glide:mix(q.glide,.94,smooth(.01,.32,u))*(1-smooth(.48,.765,u)),
+   depth:q.depth+(1-q.depth)*pull,turnBank:q.turnBank*(1-pull),toward:false}
  }
  function draw(g,w,h,t,o){
   const birds=o.birds,n=birds.length,sc=sets[o.scene?1:0];
@@ -3841,41 +3942,30 @@ const TrapFlight=(()=>{
    if(t>=r.hit)landed++;
    if(t>=r.gone){inside++;continue}
    if(t<r.lift-1.04)continue;
-   const up=smooth(r.lift-.022,r.lift+.022,t),fold=smooth(r.hit-.012,r.hit+.037,t),flying=up*(1-fold);
-   if(flying<1){
-    const back=t>=r.hit-.03;
-    const loc=onBoard(r,sc,t,back);
-    const through=back?1-smooth(.93,1,loc.p):smooth(0,.081,loc.p);
-    const open=back?1-smooth(r.hit+.016,r.hit+.239,t):smooth(r.lift-.182,r.lift,t);
-    deck.push({r,loc,back,open,alpha:(1-smooth(.3,.98,flying))*through})
+   if(t<r.lift||t>=r.hit){
+    const back=t>=r.hit,loc=onBoard(r,sc,t,back);
+    const through=back?1-smooth(.931,1,loc.p):smooth(0,.089,loc.p);
+    deck.push({r,loc,back,alpha:through});continue
    }
-   if(flying>0){
-    const pt=inFlight(r,sc,t,cam,o);
-    const dt=t-r.lift,rem=r.hit-t;
-    const rate=21.6+.9*sin(i*5.3)+.057*(o.weather.windKm||7);
-    const wave=z=>rate*z+.65*(sin(2.53*z+i)-sin(i))+4.55*(1-Math.exp(-max(-.1,z)*2.32))+3.4*Math.exp(-max(r.hit-r.lift-z,0)*4);
-    const end=wave(r.hit-r.lift),bias=turn*Math.round(end/turn)-end;
-    // The last upstroke finishes at contact regardless of individual cadence.
-    const cycle=wave(dt)+bias*smooth(r.hit-r.lift-1.67,r.hit-r.lift,dt);
-    const ink=clamp(.77+.25*pt.depth);
-    if(min(abs(dt),abs(rem))<.59){
-     const landing=rem<1;
-     const loc=onBoard(r,sc,landing?r.hit:r.lift,landing);
-     const depth=landing?abs(rem):abs(dt);
-     footing(g,cam.px(loc.x),cam.py(loc.y),loc.size*cam.scale,depth);
-    }
-    const rush=smooth(.7,1,pt.depth)*smooth(r.join,r.join+.7,t)*(1-smooth(r.depart-.7,r.depart,t));
-    near=max(near,rush);
-    sky.push({r,pt,alpha:flying*ink,cycle});
+   const pt=inFlight(r,sc,t,cam,o);
+   const dt=t-r.lift,rem=r.hit-t;
+   const rate=27.6+1.65*sin(i*5.3)+.072*(o.weather.windKm||7);
+   const wave=z=>rate*z+.57*(sin(2.53*z+i)-sin(i))+3.74*(1-Math.exp(-z*3.23))+1.97*Math.exp(-max(r.hit-r.lift-z,0)*4);
+   const end=wave(r.hit-r.lift),bias=turn*Math.round(end/turn)-end;
+   const cycle=wave(dt)+bias*smooth(r.hit-r.lift-1.43,r.hit-r.lift,dt);
+   const ink=clamp(.78+.235*pt.depth);
+   if(min(dt,rem)<.44){
+    const landing=rem<dt,loc=onBoard(r,sc,landing?r.hit:r.lift,landing);
+    footing(g,mix(pt.x,cam.px(loc.x),.76),cam.py(loc.y),loc.size*cam.scale,min(dt,rem))
    }
+   near=max(near,smooth(.69,1,pt.depth)*smooth(r.join,r.join+.7,t)*(1-smooth(r.depart-.7,r.depart,t)));
+   sky.push({r,pt,alpha:ink,cycle});
   }
   deck.sort((a,b)=>a.loc.foot-b.loc.foot);
-  for(const {r,loc,back,alpha,open} of deck){
+  for(const {r,loc,back,alpha} of deck){
    if(alpha<=.001)continue;
-   g.save();g.translate(-cam.scale*cam.left,cam.y0);g.scale(cam.scale,cam.scale);
-   g.beginPath();g.rect(588,140,sc.post-588,200);g.clip();
-   footing(g,loc.x,loc.y,loc.size,0);
-   walk(g,o.yard(r.b.art),loc.x,loc.y,loc.size,back?1:-1,loc.distance,t,loc.bend,o.wing(r.b.art),alpha*(1-.17*smooth(.5,1,loc.prog)),loc.impact,open);
+   g.save();g.beginPath();g.rect(cam.px(551),cam.py(103),(sc.post-551)*cam.scale,252*cam.scale);g.clip();
+   deckBird(g,o,r,cam,loc,t,back,alpha*(1-.17*smooth(.5,1,loc.prog)));
    g.restore()
   }
   // Resolve close pairs by moving the upper member of the pair up a little.
@@ -3892,8 +3982,8 @@ const TrapFlight=(()=>{
   }
   sky.sort((a,b)=>a.pt.depth-b.pt.depth);
   for(const {r,pt,cycle,alpha} of sky){
-   const {x,y,size,yaw,glide,bank,toward,turnBank,fan,feet}=pt;
-   air(g,o,r.b,clamp(x,size*.65,w-size*.65),max(y,size*.81),size,cycle,bank,yaw,glide,alpha,toward,turnBank,feet||0,fan||0)
+   const {x,y,size,yaw,glide,bank,toward,turnBank}=pt;
+   air(g,o,r.b,clamp(x,size*.65,w-size*.65),max(y,size*.81),size,cycle,bank,yaw,glide,alpha,toward,turnBank,t-(t>=r.depart?r.hit:r.lift),t>=r.depart,t)
   }
   g.restore();
   return {out,landed,inside,phase:t<3.61?0:t<14.07?1:landed?3:2,near,total:n}
@@ -3942,39 +4032,39 @@ const TrapFlight=(()=>{
    const gone=hit+1.31,slot=big?16:5;
    const r={n,i,b:bird,hit,gone,edge:(i%3-1)*slot,lane:i%3-1};
    const scan=hit+(big?.785:sc===sets[1]?.69:.705)-i*.025;
-   order.push({hit,scan,gone});
+   r.scan=scan;order.push({hit,scan,gone});
    if(t>=hit)landed++;
    if(t>=scan){scanned++;last=scan}
    if(t>=gone){inside++;continue}
-   if(t>hit-.02){
+   if(t>=hit){
     const a=onBoard(r,sc,t,true);a.size*=sc.scale||1;
     // The angle of the same painted platform is maintained all the way in.
     if(big)a.y+=3*sin(PI*a.prog);
-    deck.push({a,r,open:1-smooth(hit+.02,hit+.25,t),
-     alpha:smooth(hit-.018,hit+.029,t)*(1-smooth(.935,1,a.p))})
+    deck.push({a,r,alpha:1-smooth(.935,1,a.p)})
    }
-   if(t>=hit+.03)continue;
+   if(t>=hit)continue;
    const delay=i*(n===2?1:.63),u=clamp((t-delay)/(hit-delay));
    if(t<delay)continue;
    const loc=onBoard(r,sc,hit,true);
-   const sz=loc.size*(sc.scale||1)*cam.scale*1.24;
+   const sz=loc.size*(sc.scale||1)*cam.scale*spanRatio;
    // Break out of a distant glide into a low, banking final. The near wing
    // lifts first and the toes clear the leading edge of the board.
    const flare=smooth(.822,.995,u),banking=smooth(.14,.62,u);
    const incoming=.312+.087*i;
-   const targetX=cam.px(loc.x)-sz*.035,targetY=cam.py(loc.y)-sz*.363;
+   const targetX=cam.px(loc.x),targetY=cam.py(loc.y)-sz*centreY;
    const focus=smooth(.08,.983,u);
-   const x=cubic(incoming*w,(.156+.056*i)*w,-.067*w,targetX,u);
+   const pathTime=u+(.275*u*u+.53*u**6)*(1-u);
+   const x=cubic(incoming*w,(.047+.044*i)*w,-.017*w,targetX,pathTime)-w*.058*sin(PI*u);
    const approach=Math.min(.434*h,Math.max(.22*h,cam.py(big?221:153)-h*.043));
    const wave=Math.sin(PI*u);
-   const y=cubic(approach,.081*h+i*.031*h,.289*h+i*.046*h,targetY,u)
-         +wave*(.013*h*sin(t*3.9+i*5)+.008*h*sin(t*6+.7*i));
-   const size=mix(min(w,h)*.019,sz,focus)*(.98+.31*wave*wave);
+   const y=cubic(approach,.081*h+i*.031*h,.279*h+i*.036*h,targetY,pathTime)
+         -sz*.175*sin(PI*clamp((1-u)/.094))+wave*(.013*h*sin(t*3.9+i*5)+.008*h*sin(t*6+.7*i));
+   const size=mix(min(w,h)*.019,sz,focus)*(1+.254*wave*wave);
    const heading=mix(-.86,1,smooth(.24,.592,u));
    const pitch=mix(-.072,.216,banking)-.718*flare+.041*sin(7*t+i)*wave;
    const glide=.92*smooth(.058,.29,u)*(1-smooth(.37,.54,u))+.92*smooth(.57,.67,u)*(1-smooth(.734,.84,u));
-   const remain=hit-t,cycle=-remain*(21.18+.65*i)+2.87*(Math.exp(-max(0,remain)*5)-1);
-   const opacity=(.58+.42*smooth(0,.39,u))*smooth(0,.098,u)*(1-smooth(hit-.006,hit+.03,t));
+   const remain=hit-t,cycle=-remain*(27.38+.67*i)+1.92*(Math.exp(-max(0,remain)*5)-1);
+   const opacity=(.58+.42*smooth(0,.39,u))*smooth(0,.098,u);
    inbound.push({bird,i,x,y,size,heading,pitch,glide,cycle,opacity,flare,remain,u,loc});
   }
   g.save();background(g,cam,t,o);if(o.afterSky)o.afterSky();
@@ -3982,11 +4072,9 @@ const TrapFlight=(()=>{
   for(const item of inbound){
    if(item.remain<.46)footing(g,cam.px(item.loc.x),cam.py(item.loc.y),item.size*.88,abs(item.remain))
   }
-  for(const {a,r,open,alpha} of deck){
-   g.save();g.translate(-cam.scale*cam.left,cam.y0);g.scale(cam.scale,cam.scale);
-   g.beginPath();g.rect(327,105,sc.post-327,305);g.clip();
-   footing(g,a.x,a.y,a.size,0);
-   walk(g,o.yard(r.b.art),a.x,a.y,a.size,1,a.distance/(sc.scale||1),t,a.bend,o.wing(r.b.art),alpha*(1-.24*smooth(.56,1,a.prog)),a.impact,open);
+  for(const {a,r,alpha} of deck){
+   g.save();g.beginPath();g.rect(cam.px(327),cam.py(105),(sc.post-327)*cam.scale,305*cam.scale);g.clip();
+   deckBird(g,o,r,cam,a,t,true,alpha*(1-.24*smooth(.56,1,a.prog)),sc.scale||1);
    g.restore()
   }
   for(let i=inbound.length-1;i>=0;i--){
@@ -4004,7 +4092,7 @@ const TrapFlight=(()=>{
     }
     g.restore()
    }
-   air(g,o,bird,x,y,size,cycle,pitch,heading,glide,opacity,true,turnBank,smooth(.812,.976,u),flare)
+   air(g,o,bird,x,y,size,cycle,pitch,heading,glide,opacity,true,turnBank,-z.remain,true,t)
   }
   g.restore();
   return {landed,inside,scanned,total:n,order,last}
@@ -4205,26 +4293,57 @@ const RaceLaunch=(()=>{
  const loaded=im=>im&&im.width&&im.height;
  const cache=new WeakMap();
  const columns=[415,534,652,771,889,1007,1125,1242];
- const hinge=(r,c)=>.548+.052*r+.024*abs(c-3.5)+.013*sin(c*18+r*6);
+ const hinge=(r,c)=>.544+.06*r+.039*abs(c-3.5)+.022*sin(c*18+r*6);
+ const swing=(r,c)=>.352+.034*cos(r*12+c*9);
+ const rail=(r,c)=>columns[c]+55;
  const tilts=[.14,.64,.975],colors=[0,1,2,3,4,8];
  const card=50,poses=24,nominal=24;
  function setup(n){
   let seed=731273;
   const rng=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const a=[];
+  const a=[],queues=Array.from({length:32},()=>[]);
   for(let k=0;k<n;k++){
    const wave=k>>5,slot=(k*13+11+wave*11)%32,c=slot%8,r=slot>>3;
-   const release=hinge(r,c)+.35+.141*rng()+2.34*Math.pow(min(1,wave/9),1.16);
-   const x=columns[c]+27+55*rng(),y=485+73.5*r+39+rng()*9;
+   const tempo=rng();
+   const x=columns[c]+25+58*rng(),y=484+73.5*r+39+rng()*5;
    const u=rng(),art=u<.45?0:u<.67?1:u<.75?2:u<.87?3:u<.945?4:5;
-   rng(); // retain the established slot distribution
+   const line=rng();
    const lag=(.45-rng())*1.5+(.5-rng())*1.36+(.5-rng())*.48;
    const close=k===0||k===42||k===87||k===157||k===196||k===238||k===289;
-   a.push({k,x,y,release,art,close,lag,pan:rng()*2-1,dy:rng()*2-1,
+   a.push({k,x,y,r,c,tempo,line,art,close,lag,pan:rng()*2-1,dy:rng()*2-1,
     radius:rng(),sweep:rng(),size:rng(),seed:T*rng(),speed:18.5+rng()*5.4,
     spacing:rng(),rank:rng(),lift:rng(),front:rng()})
   }
-  return {a,order:[],ready:0}
+  // The actual queue drives both the birds behind each gate and those
+   // leaving it. First birds push out in a rush; the last few lag behind.
+   for(const b of a)queues[b.r*8+b.c].push(b);
+   for(const list of queues){
+    if(!list.length)continue;
+    const first=list[0],r=first.r,c=first.c;
+    const start=hinge(r,c)+swing(r,c)+.018+.137*first.tempo;
+    const end=3.07+.43*first.line+.10*(r/3);
+    let time=0;
+    for(let i=0;i<list.length;i++){
+     const b=list[i];
+     if(i)time+=.54+.56*b.tempo+.54*(i/list.length)**2;
+     b.queueTime=time
+    }
+    for(const b of list){
+     b.release=mix(start,end,b.queueTime/max(time,.01));
+     // Neighbours from one bay tend to take the same initial bearing.
+     b.lane=(c-3.5)/3.5;
+     b.school=(c>>1)+4*(r>>1);
+     b.lag=.76*b.lag+.28*sin(2.67*b.school)+.12*b.lane;
+     b.flank=sin(2.32*b.school+1.16);
+     b.kick=(b.seed/T-.5)*.89;
+     // Reserve a short wings-out bank counterbalanced by the next downstroke.
+     const at=max(1.44,4.27+.56*b.lag+.49*b.front-b.release);
+     const aim=(Math.round((stroke(b,at)-PI*.5)/T)*T+PI*.5);
+     b.coast=at+(aim-stroke(b,at))/b.speed;
+     b.hold=.11+.175*b.sweep
+    }
+   }
+  return {a,queues,order:[],ready:0}
  }
  function surface(o,w,h){
   if(!o.makeLayer)return null;
@@ -4237,6 +4356,45 @@ const RaceLaunch=(()=>{
  }
  // Draw the real rig into small view and wing phase cells. Near birds always
  // use the continuous rig and never step between these cached poses.
+ // At the near and far bends the bill lies in front of, or behind,
+ // the breast. Draw the two primaries separately instead of flipping a
+ // thin side-on sprite as the horizontal speed crosses through zero.
+ function axial(g,im,x,y,size,angle,toward,alpha,tilt,glide){
+  const f=im.width/768;
+  const k=size/315;
+  const power=1-.86*glide;
+  const c=cos(angle)*power,up=c>0,fold=max(0,-sin(angle))*power;
+  const rise=-sin(1.17*c);
+  const reach=cos(1.17*c)*(1-.25*fold);
+  g.save();g.globalAlpha=alpha;g.translate(x,y);g.rotate(tilt);g.scale(k,k);
+  // Rectrices project beyond the shoulders on the away side of a turn.
+  if(!toward){
+   g.save();g.translate(-2,11);g.rotate(-PI*.5);
+   g.drawImage(im,22*f,75*f,108*f,28*f,-90,-39,108,78);g.restore()
+  }
+  for(let side=-1;side<=1;side+=2){
+   const sx=up?364:540,sw=up?170:188,sh=up?264:286;
+   g.save();g.scale(side,1);g.translate(30,-3);
+   g.transform(-.175*rise,.39+.25*abs(c),.954*reach,.94*rise,0,0);
+   g.drawImage(im,sx*f,3*f,sw*f,sh*f,-sw*.63,-22,sw,sh);
+   g.restore()
+  }
+  const head=()=>{
+   g.save();g.translate(0,toward?-32:-51);g.scale(29,33);g.beginPath();g.arc(0,0,1,0,T);g.clip();
+   g.drawImage(im,262*f,18*f,57*f,50*f,-1,-1,2,2);
+   g.restore()
+  };
+  if(!toward)head();
+  g.save();g.translate(0,4);g.scale(50,toward?58:63);g.beginPath();g.arc(0,0,1,0,T);g.clip();
+  g.drawImage(im,(toward?182:135)*f,(toward?54:57)*f,71*f,49*f,-1,-1,2,2);
+  g.restore();
+  if(toward){
+   head();
+   g.beginPath();g.moveTo(-10,-24);g.lineTo(0,-4);g.lineTo(10,-24);g.fillStyle='#423525';g.fill();
+   g.fillStyle='#f2e5da';g.fillRect(-8,-28,16,8)
+  }
+  g.restore()
+ }
  function sprites(s,o){
   if(!o.wing||!o.paint||!o.makeLayer)return;
   const list=s.sheets||(s.sheets=[]);
@@ -4250,6 +4408,11 @@ const RaceLaunch=(()=>{
    const q=s.atlas.getContext('2d');
    for(let v=0;v<tilts.length;v++)for(let i=0;i<poses;i++){
     const angle=i*T/poses,y=((j*tilts.length+v)*2+.5)*card;
+    if(!v){
+     axial(q,wing,(i+.5)*card,y,nominal,angle,true,.98,-.34,0);
+     axial(q,wing,(i+.5)*card,y+card,nominal,angle,false,.98,.34,0);
+     continue
+    }
     o.paint(q,(i+.5)*card,y,nominal,wing,angle,-.075,tilts[v],.96,0);
     o.paint(q,(i+.5)*card,y+card,nominal,wing,angle,-.075,-tilts[v],.96,0)
    }
@@ -4257,9 +4420,34 @@ const RaceLaunch=(()=>{
    break
   }
  }
- // Preserve the original metal front edge while the slatted panel turns
- // about the upper hinge. The lower rails foreshorten towards eye level.
- function doors(g,t,o){
+ // Ready birds crouch at the lip, with the next bird behind them.
+ function waiting(g,t,o,list,door){
+  if(!o.wing||!list.length||t>list[list.length-1].release+.033)return;
+  let i=0;
+  while(i<list.length&&t>=list[i].release+.033)i++;
+  for(let j=min(i+2,list.length-1);j>=i;j--){
+   const bird=list[j],remaining=bird.release-t;
+   if(remaining>.69)continue;
+   // A pigeon at the lip dips briefly before pushing off. Its successor
+   // steps into the opening while the first bird is already airborne.
+   const approach=1-ease(.07,.55,remaining),dip=ease(.14,.075,remaining)*(1-ease(.063,.008,remaining));
+   const c=bird.c,r=bird.r,slot=rail(r,c);
+   const x=mix(slot+bird.pan*28,bird.x,approach);
+   const y=bird.y-7*(1-approach)+dip*3.7+.85*sin(t*11+bird.seed);
+   const half=14+4*approach+bird.size*3;
+   const mine=o.birds&&o.birds[bird.k];
+   const sheet=o.wing(mine?mine.art:colors[bird.art]);
+   if(!loaded(sheet))continue;
+   const f=sheet.width/768;
+   g.save();g.translate(x,y);g.scale(bird.lane<0?-1:1,1);
+   g.rotate(-.12+.14*dip+.046*sin(t*8.3+bird.seed));
+   g.globalAlpha=door*(.35+.49*approach)*(1-ease(.51,.69,remaining))*ease(-.033,.018,remaining);
+   g.drawImage(sheet,2*f,2*f,356*f,128*f,-half,-.82*half,2*half,1.13*half);
+   g.drawImage(sheet,2*f,136*f,246*f,92*f,-half*.86,-half*.49,half*1.33,half*.60);
+   g.restore()
+  }
+ }
+ function doors(g,t,o,s,empty){
   const im=o.truck;
   if(t<.53)return;
   for(let r=0;r<4;r++){
@@ -4267,7 +4455,7 @@ const RaceLaunch=(()=>{
    const dim=g.createLinearGradient(0,y,0,y+58);
    dim.addColorStop(0,'rgba(7,11,14,.98)');dim.addColorStop(.66,'rgba(15,17,21,.08)');dim.addColorStop(1,'rgba(45,28,17,.41)');
    for(let c=0;c<8;c++){
-    const u=clamp((t-hinge(r,c))/.392);if(!u)continue;
+    const u=clamp((t-hinge(r,c))/swing(r,c));if(!u)continue;
     const x=columns[c],cx=x+55;
     const theta=1.664*(u*u*(3-2*u))+.124*sin(PI*u)*u;
     const edge=59*cos(theta)+sin(theta)*(r*3.3-4.5);
@@ -4275,25 +4463,8 @@ const RaceLaunch=(()=>{
     const dx=sin(theta)*(c-3.5)*1.28;
     g.fillStyle='#131820';g.fillRect(x,y,110,59);
     g.fillStyle='#10151a';g.fillRect(x+4,y+1,102,49);
-    if(o.wing&&t<3.68){
-     for(let j=0;j<3;j++){
-      const phase=r*77.31+c*12.73+j*3.89;
-      const fill=1-ease(1.95+.22*j+.22*cos(phase),2.81+.25*j+.21*sin(phase)+.04*r,t);
-      if(!fill)continue;
-      const sheet=o.wing(colors[floor((1+sin(phase*11))*2.99)]);
-      if(!loaded(sheet))continue;
-      const f=sheet.width/768,osc=sin(phase+t*(4.4+sin(phase)));
-      const half=24+3*j+3*cos(phase),dy=32.3+j*4+4.2*cos(phase+.61)+2.7*osc;
-      const dx=53+(j===0?5:j===1?-19:18)+6*sin(phase)+3*osc;
-      g.save();g.translate(x+dx,y+dy);g.scale(sin(phase*1.723)>.13?-1:1,1);
-      g.rotate(-.116+.093*osc);
-      g.globalAlpha=(.43+.16*j)*fill;
-      g.drawImage(sheet,2*f,2*f,356*f,128*f,-half,-.393*half,2*half,half*.78);
-      g.drawImage(sheet,2*f,136*f,246*f,92*f,-half*.88,-half*.215,half*1.4,half*.47);
-      g.restore()
-     }
-    }
     g.fillStyle=dim;g.fillRect(x,y,110,56);
+    if(!empty&&u>.09)waiting(g,t,o,s.queues[r*8+c],ease(.09,.41,u));
     g.fillStyle='#423833';g.fillRect(x+1,y+55,108,3.5);
     if(abs(edge)>1.9){
      const k=im.width/1536,l=im.height/1024;
@@ -4306,37 +4477,28 @@ const RaceLaunch=(()=>{
    }
   }
  }
- // After the last hinge has lifted, the waiting birds recede in stages.
- // Each stage is baked once. Never write back to a layer in use by the GPU.
- const stops=[1.21,2.14,2.71,3.07,3.63];
  function carrier(g,t,o,s){
-  if(t<1.21||!o.makeLayer){doors(g,t,o);return}
+  if(t<1.31||!o.makeLayer){doors(g,t,o,s,false);return}
   const x=399,y=468,w=968,h=308;
-  let base=0;while(base<stops.length-1&&t>=stops[base+1])base++;
-  const mix=base===stops.length-1?0:ease(stops[base],stops[base+1],t);
-  if(!s.crates)s.crates=[];
-  for(let j=0;j<2;j++){
-   const u=base+j;
-   if(j&&mix===0)break;
-   if(!s.crates[u]){
-    const layer=surface(o,w,h);
-    if(!layer){if(!j)doors(g,t,o);return}
-    const c=layer.getContext('2d');c.save();c.translate(-x,-y);
-    doors(c,stops[u],o);c.restore();s.crates[u]=layer
-   }
-   g.globalAlpha=j?mix:1;
-   g.drawImage(s.crates[u],x,y,w,h)
+  if(!s.crate){
+   const layer=surface(o,w,h);
+   if(!layer){doors(g,t,o,s,false);return}
+   const c=layer.getContext('2d');c.save();c.translate(-x,-y);
+   doors(c,1.31,o,s,true);c.restore();s.crate=layer
   }
-  g.globalAlpha=1
+  g.drawImage(s.crate,x,y,w,h);
+  if(t<3.65)for(const list of s.queues)waiting(g,t,o,list,1)
  }
  function camera(w,h,t,wide){
   const zoom=ease(-.14,1.2,t)*(1-ease(1.28,3.43,t));
   const span=mix(1368,1516,wide)-zoom*(274-193*wide)+ease(1.25,3.68,t)*(146-126*wide);
   const scale=w/span;
   const center=clamp(758+zoom*102,span*.5,1536-span*.5);
-  const rise=h*(.151+.155*wide)*ease(1.17,3.44,t)+
-    (h*.71+scale*650)*ease(3.28,5.12,t);
-  const top=h*(.623-.202*wide+.007*zoom)-613*scale+rise;
+  // Hold the camera low enough to include the last slot's push-off.
+  const horizon=h*(.623-.202*wide+.007*zoom)-613*scale;
+  const rise=min(h*(.139+.042*wide),h*.96-horizon-753*scale)*ease(1.17,3.53,t)+
+    (h*.78+scale*650)*ease(3.60,5.24,t);
+  const top=horizon+rise;
   return {scale,left:w*.5-center*scale,top}
  }
  function background(g,w,h,t,o,s,cam){
@@ -4395,16 +4557,26 @@ const RaceLaunch=(()=>{
  // the frame together on the near side and tapering into their homeward line.
  function orbit(b,w,h,t,p){
   const star=b.k===0,speed=star?1.62:1.73;
-  const phase=(t-6.85)*speed+(star?-.33:b.lag*.91+.093*sin(t*1.4+b.seed));
+  // A broad climbing stream contracts into neighbouring groups. The
+  // leading edge leans into the turn before its followers bank.
+  const branch=star?0:b.flank;
+  const sweep=(t-6.85)*speed;
+  const phase=sweep+(star?-.33:b.lag*.91+.093*sin(t*1.4+b.seed));
   const omega=speed+(star?0:.1302*cos(t*1.4+b.seed));
-  const k=sin(phase),c=cos(phase),radius=star?.274:.212+.154*b.radius;
+  const k=sin(phase),c=cos(phase),radius=star?.274:.221+.124*b.radius+.028*branch;
   const pan=star?-.14:b.pan;
-  const u=clamp((t-3.03)/1.86),rise=.14*u*u*(3-2*u);
-  const aspect=min(1,w/h),amplitude=.068+.072*aspect;
-  let x=.501+k*radius+.085*pan+.009*sin(1.75*t+b.seed);
-  let y=.299+rise+amplitude*c+.122*(star?-.43:b.dy)+.036*pan-.036*k+.012*cos(b.seed+t*1.7);
-  let vx=radius*omega*c+.01575*cos(1.75*t+b.seed);
-  let vy=.14*6*u*(1-u)/1.86-omega*(amplitude*k+.036*c)-.0204*sin(b.seed+t*1.7);
+  const u=clamp((t-3.17)/1.81),rise=.136*u*u*(3-2*u);
+  const aspect=min(1,w/h),amplitude=.073+.063*aspect;
+  const form=clamp((t-3.52)/1.93);
+  const open=1-form*form*(3-2*form),slope=-6*form*(1-form)/1.93;
+  const wave=1.47*t+.766*b.school;
+  const lateral=.053*pan+.039*branch;
+  const transverse=.10*(star?-.43:b.dy)+.039*branch;
+  let x=.501+k*radius+lateral*(1+.33*open)+.011*sin(1.75*t+b.seed);
+  let y=.322+rise+amplitude*c+transverse*(1+.23*open)+.024*pan-.039*k+.017*cos(wave)+.007*cos(b.seed+t*1.7);
+  let vx=radius*omega*c+.01925*cos(1.75*t+b.seed)+lateral*.33*slope;
+  let vy=.136*6*u*(1-u)/1.81-omega*(amplitude*k+.039*c)-.02499*sin(wave)-.0119*sin(b.seed+t*1.7)+transverse*.23*slope;
+  p.toward=k<0;p.tilt=k*(.31+.14*b.front);
   if(!star&&t>6.04){
    // Each pigeon leaves on the tangent rather than being pulled backwards
    // to the same endpoint. Slope and position both match at the tangent.
@@ -4416,8 +4588,8 @@ const RaceLaunch=(()=>{
     x+=radius*(ang+sin(g)-k);
     vx+=radius*(speed+(omega-speed)*cos(g)-omega*c);
     const flatten=ease(0,.8,d);
-    y+=flatten*(amplitude*(1-c)+.036*k-.079*d);
-    vy+=flatten*(omega*(amplitude*k+.036*c)-.079)+6*clamp(d/.8)*(1-clamp(d/.8))/.8*(amplitude*(1-c)+.036*k-.079*d);
+    y+=flatten*(amplitude*(1-c)+.039*k-.079*d);
+    vy+=flatten*(omega*(amplitude*k+.039*c)-.079)+6*clamp(d/.8)*(1-clamp(d/.8))/.8*(amplitude*(1-c)+.039*k-.079*d);
    }
   }
   const front=clamp(.51+.397*c+.109*b.front-.052);
@@ -4436,12 +4608,12 @@ const RaceLaunch=(()=>{
   // rendezvous. The first push is a low leap out, followed by a climbing arc.
   const ex=a.x,ey=a.y,px=ex-a.vx*dt/3,py=ey-a.vy*dt/3;
   const delta=px-x;
-  const kick=star?-.142:clamp(.395*delta/span+.029*b.pan,-.184,.184);
+  const kick=star?-.142:clamp(.29*delta/span+.066*b.lane+.055*b.pan,-.194,.194);
   a.x0=x;a.y0=y;
-  a.x1=x+kick*span;a.y1=y-max(.086*h,(y-ey)*(.30+.17*b.lift));
+  a.x1=x+kick*span;a.y1=y-max(.094*h,(y-ey)*(.34+.14*b.lift));
   a.x2=px;a.y2=py;a.x3=ex;a.y3=ey;
-  a.begin=cam.scale*(29+12*b.size);
-  a.peak=span*(star?.157:b.close?.084+.036*b.size:.026+.027*b.size);
+  a.begin=cam.scale*(35+8*b.size);
+  a.peak=max(a.begin*1.16,span*(star?.154:b.close?.084+.036*b.size:.031+.025*b.size));
   a.turn=star?.51:.44+.21*b.front;
   // A close pass needs enough lateral clearance for a legible profile.
   // Pigeons whose path turns towards the lens stay behind the first rank.
@@ -4450,12 +4622,24 @@ const RaceLaunch=(()=>{
    const v0=3*(q*q*(a.x1-x)+2*q*at*(px-a.x1)+at*at*(ex-px))/dt;
    const v1=3*(.09*(a.x1-x)+.42*(px-a.x1)+.49*(ex-px))/dt;
    const clear=v0*v1>0?ease(.045,.184,min(abs(v0),abs(v1))/w):0;
-   a.peak=mix(span*(.035+.016*b.size),a.peak,clear)
+   a.peak=max(a.begin*1.14,mix(span*(.035+.016*b.size),a.peak,clear))
   }
   return a
  }
  function stroke(b,age){
-  return age*b.speed+b.seed+5.4*(1-Math.exp(-2.04*age))+.21*sin(age*4.4+b.seed)
+  // The breast clears the sill with the wrists lifting. Most effort is
+  // spent on the first downstrokes; frequency settles as airspeed builds.
+  return age*b.speed+b.kick-1.23+6.18*(1-Math.exp(-2.8*age))+.21*sin(age*4.4+b.seed)
+ }
+ function coastTime(b,age){
+  // Ease into and out of a short flat-wing glide; the rig must resume
+  // exactly on the held phase even if a frame is skipped or replayed.
+  const x=age-b.coast,d=.059;
+  if(x<=-d)return age;
+  if(x<d)return age-(x+d)*(x+d)/(d*4);
+  if(x<=b.hold-d)return b.coast;
+  if(x<b.hold+d)return b.coast+(x-b.hold+d)*(x-b.hold+d)/(d*4);
+  return age-b.hold
  }
  function track(b,w,h,t,wide,span,cam,lead){
   const age=t-b.release,star=b.k===0;
@@ -4483,8 +4667,13 @@ const RaceLaunch=(()=>{
   b.direction=vx/sqrt(vx*vx+turn*turn);
   b.bank=clamp(vy/(abs(vx)+h*.3)*.74,-.61,.48)+.047*sin(b.seed+t*3.14);
   b.alpha=ease(-.019,.065,age)*(.76+.24*clamp(b.z*1.39));
-  b.cycle=stroke(b,age);
-  b.glide=(1-ease(.01,.18,age))*.39+ease(.81,1.6,age)*.62*max(0,sin(b.seed*2.83+t*2.4))**6;
+  const launch=1-ease(.04,.28,age);
+  const join=ease(.51,.97,u);
+  b.toward=u<1?a.toward||join<.61:b.air.toward;
+  b.tilt=mix(-.089*b.lane,u<1?a.tilt:b.air.tilt,join);
+  b.bank=clamp(b.bank-.115*launch,-.65,.47);
+  b.cycle=stroke(b,coastTime(b,age));
+  b.glide=.34*(1-ease(.005,.072,age))+.91*ease(-.078,.037,age-b.coast)*(1-ease(-.039,.078,age-b.coast-b.hold));
   if(zoom){
    const path=lead?lead(t):null;
    const level=path||{x:w*.50,y:h*.486,size:span*.354,bank:0,glide:0,cycle:b.cycle};
@@ -4504,7 +4693,7 @@ const RaceLaunch=(()=>{
    if(path){
     if(b.focus!==path.art||b.phaseOffset==null||b.subject!==path.id){
      b.focus=path.art;b.subject=path.id;
-     b.phaseOffset=T*Math.round((stroke(b,7.2-b.release)-lead(7.2).cycle)/T)
+     b.phaseOffset=T*Math.round((stroke(b,coastTime(b,7.2-b.release))-lead(7.2).cycle)/T)
     }
     b.cycle=mix(b.cycle,path.cycle+b.phaseOffset,zoom);
     b.artOverride=path.art
@@ -4526,19 +4715,25 @@ const RaceLaunch=(()=>{
   if(alpha<.01)return;
   const sheet=o.wing&&o.wing(b.artOverride!=null?b.artOverride:mine?mine.art:colors[b.art]);
   if((mine||b.close||size>span*.083)&&o.paint&&loaded(sheet)){
-   o.paint(g,x,y,size,sheet,angle,b.bank,face,alpha,b.glide);return
+   const headOn=1-ease(.31,.53,abs(face));
+   if(headOn<1)o.paint(g,x,y,size,sheet,angle,b.bank,face,alpha*(1-headOn),b.glide);
+   if(headOn>0)axial(g,sheet,x,y,size,angle,b.toward,alpha*headOn,b.tilt,b.glide);
+   return
   }
   if(!s.atlas||!s.ready){
    g.globalAlpha=alpha;shadow(g,x,y,size,angle,face,b.bank);g.globalAlpha=1;return
   }
   const view=abs(face)<.41?0:abs(face)<.83?1:2;
-  const row=((s.sheets[b.art]?b.art:s.sheets.indexOf(true))*3+view)*2+(face<0?1:0);
+  const row=((s.sheets[b.art]?b.art:s.sheets.indexOf(true))*3+view)*2+Number(view?face<0:!b.toward);
   const j=(floor(angle*poses/T+.5)%poses+poses)%poses;
-  const half=size*card/(2*nominal)*min(1,alpha*1.53);
-  if(size>span*.042&&abs(b.bank)>.23){
-   g.save();g.translate(x,y);g.rotate(face*(b.bank+.075));
+  const half=size*card/(2*nominal);
+  const rot=view?face*(b.bank+.075):b.tilt+(b.toward?.34:-.34);
+  g.globalAlpha=alpha;
+  if(size>span*.028&&abs(rot)>.084){
+   g.save();g.translate(x,y);g.rotate(rot);
    g.drawImage(s.atlas,j*card,row*card,card,card,-half,-half,half*2,half*2);g.restore()
-  }else g.drawImage(s.atlas,j*card,row*card,card,card,x-half,y-half,half*2,half*2)
+  }else g.drawImage(s.atlas,j*card,row*card,card,card,x-half,y-half,half*2,half*2);
+  g.globalAlpha=1
  }
  function draw(g,w,h,t,o){
   const n=max(1,o.total|0),key=o.truck||o;
@@ -4754,7 +4949,7 @@ const RaceCamera=(()=>{
   if(t<8){
    left=pub?'公棚决赛':'联合司放';centre=t<.62?'待开笼':f.released+' / '+o.total+' 羽';
    right=start;
-   calls=t<.6?c.name+'司放点，核对环号完毕。':t<1.22?'开笼！四排笼门同时提起。':t<3.69?'鸽群腾空，向上拔高。':t<6.71?'鸽群绕场盘旋，正在定向。':'定向了！往'+c.stops[1]+'走。';
+   calls=t<.6?c.name+'司放点，核对环号完毕。':t<1.22?'开笼！四排笼门接连提起。':t<3.69?'鸽群腾空，向上拔高。':t<6.71?'鸽群绕场盘旋，正在定向。':'定向了！往'+c.stops[1]+'走。';
    message=pub?'长安公棚 · '+o.total+' 羽同场':o.total+' 羽同车 · 本组 '+e.field.length+' 羽计奖'
   }else if(inAir){
    const km=c.km,meters=round(km*1000*(1-f.course));
@@ -6185,7 +6380,7 @@ function settingsPage(){
  card('存档 '+prefs.slot+'　'+safe(S.name),small(cacheWarn?'本机存储不可用，请导出备份。':'本机自动保存 · '+F.labelTime(S.t)+' · '+new Date(S.saveTime||Date.now()).toLocaleTimeString('zh-CN'))+
  row(btn('slots','切换 / 新开','btn')+btn('export',ico('save')+' 导出','btn')+btn('import',ico('load')+' 导入','btn')+(readSlot(prefs.slot+'.old')?btn('restore','恢复上份备份','btn'):' '),'even'))+
  phoneSettings(),
- small('竖屏版 1.6.3')+btn('guide','玩法指南','btn')+btn('close','完成','btn green'),'medium')
+ small('竖屏版 1.6.4')+btn('guide','玩法指南','btn')+btn('close','完成','btn green'),'medium')
 }
 function slotsPage(){
  let body=[1,2,3].map(k=>{
